@@ -41,6 +41,20 @@
     ]
   },
   {
+    "id": "wound_bleed_alternate",
+    "type": "requirement",
+    "//": "For field dressing wounds",
+    "components": [
+      [
+        [ "bandages", 1 ],
+        [ "bandages_makeshift", 1 ],
+        [ "bandages_makeshift_bleached", 1 ],
+        [ "bandages_makeshift_boiled", 1 ]
+      ],
+      [ [ "medical_gauze", 6 ] ]
+    ]
+  },
+  {
     "id": "wound_bone",
     "type": "requirement",
     "//": "For setting broken bones.",
@@ -54,5 +68,11 @@
         [ "leg_xlsplint", 1 ]
       ]
     ]
+  },
+  {
+    "id": "wound_emergency",
+    "type": "requirement",
+    "//": "For emergency bleed care.",
+    "components": [ [ [ "emergency_bandage", 1 ] ] ]
   }
 ]

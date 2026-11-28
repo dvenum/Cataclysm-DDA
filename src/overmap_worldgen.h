@@ -82,6 +82,7 @@ class dimension_world
         // Reports unknown ids of dimensions and their region layouts (OMAP-J05)
         static void check_consistency();
         static void reset();
+        static const std::vector<dimension_world> &get_all();
         static void load_dimensions( const JsonObject &jo, const std::string &src );
 };
 

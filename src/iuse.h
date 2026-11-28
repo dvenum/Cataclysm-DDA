@@ -254,6 +254,10 @@ std::optional<int> disassemble( Character *, item_location &, const tripoint_bub
 
 std::optional<int> post_up( Character *, item_location &, const tripoint_bub_ms & );
 
+// DEBUG
+std::optional<int> existing_dimension_travel( Character *, item_location &,
+        const tripoint_bub_ms & );
+
 // Helper functions for other iuse functions
 // Starts p cutting the given number of logs into planks where p stands; the logs are not
 // items (a trunk being cut up), so nothing is used up

@@ -1464,16 +1464,20 @@ std::vector<options_manager::id_and_option> options_manager::get_lang_options()
         }
     };
 
+    std::unordered_set<std::string> lang_list = get_langs_with_translation_files();
+
     for( const auto& [lang_id, lang_name] : language_names ) {
         std::string name = lang_name;
         if( const lang_stats *stats = lang_stats_for( lang_id ) ) {
             name += string_format( _( " <color_dark_gray>(%.1f%%)</color>" ),
                                    stats->percent_translated() );
+        } else if( lang_list.count( lang_id ) ) {
+            // No stats available (e.g. lang_stats.inc not generated): the
+            // language is still usable, just show a dash instead of percent.
+            name += " <color_dark_gray>(\u2014)</color>";
         }
         lang_options.emplace_back( lang_id, no_translation( name ) );
     }
-
-    std::unordered_set<std::string> lang_list = get_langs_with_translation_files();
 
     std::vector<id_and_option> options;
 
@@ -1482,16 +1486,9 @@ std::vector<options_manager::id_and_option> options_manager::get_lang_options()
 
     std::copy_if( lang_options.begin(), lang_options.end(), std::back_inserter( options ),
     [&lang_list]( const options_manager::id_and_option & pair ) {
-        if( pair.first == "en" || pair.first == "" ) {
-            return true;
-        }
-        if( !lang_list.count( pair.first ) ) {
-            return false;
-        }
-        if( const lang_stats *stats = lang_stats_for( pair.first ) ) {
-            return stats->percent_translated() > 0.0;
-        }
-        return false;
+        // A language is offered if it has a translation file; lang_stats is
+        // optional display info only.
+        return pair.first == "en" || pair.first == "" || lang_list.count( pair.first );
     } );
     return options;
 }

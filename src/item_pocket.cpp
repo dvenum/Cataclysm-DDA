@@ -882,7 +882,9 @@ void item_pocket::casings_handle( const std::function<bool( item & )> &func )
 }
 
 // NPCs can't answer liquid prompt; leftovers stay in the pocket
-static void npc_handle_liquid( Character &guy, item &liquid, const item *avoid )
+// returns false if the liquid item was fully consumed and removed,
+// in which case 'liquid' is dangling and must not be touched
+static bool npc_handle_liquid( Character &guy, item &liquid, const item *avoid )
 {
     while( liquid.charges > 0 ) {
         item_location container = guy.carried_container_for( liquid, avoid );
@@ -897,19 +899,29 @@ static void npc_handle_liquid( Character &guy, item &liquid, const item *avoid )
     }
     while( liquid.charges > 0 && guy.wants_to_consume_now( liquid ) ) {
         const time_duration consume_time = guy.get_consume_time( liquid );
-        if( guy.consume( liquid ) == trinary::NONE ) {
-            return;
+        item_location loc( guy, &liquid );
+        if( guy.consume( loc ) == trinary::NONE ) {
+            return true;
         }
         guy.mod_moves( -to_moves<int>( consume_time ) );
+        if( !loc.valid() ) {
+            return false;
+        }
     }
+    return true;
 }
 
 void item_pocket::handle_liquid_or_spill( Character &guy, const item *avoid )
 {
     for( auto iter = contents.begin(); iter != contents.end(); ) {
         if( iter->made_of( phase_id::LIQUID ) ) {
+            // consuming the last charge may delete the item; other iterators
+            // into the list stay valid, so keep the next one just in case
+            auto next = iter;
+            ++next;
+            bool item_alive = true;
             if( guy.is_npc() ) {
-                npc_handle_liquid( guy, *iter, avoid );
+                item_alive = npc_handle_liquid( guy, *iter, avoid );
             } else {
                 liquid_dest_opt liquid_target;
                 while( iter->charges > 0 && liquid_handler::handle_liquid( *iter, liquid_target, avoid, 1 ) ) {
@@ -917,6 +929,10 @@ void item_pocket::handle_liquid_or_spill( Character &guy, const item *avoid )
                     // matching consume_liquid (handle_liquid.cpp).
                     liquid_target.dest_opt = LD_NULL;
                 }
+            }
+            if( !item_alive ) {
+                iter = next;
+                continue;
             }
             if( iter->charges == 0 ) {
                 iter = contents.erase( iter );

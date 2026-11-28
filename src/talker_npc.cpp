@@ -404,6 +404,10 @@ static consumption_result try_consume( npc &p, item_location &it, std::string &r
             reason = p.chat_snippets().snip_consume_use_med.translated();
         }
 
+        if( !it.valid() ) {
+            // the use action may have consumed and removed the item
+            return CONSUMED_ALL;
+        }
         p.consume_effects( *it );
         it->charges -= amount_used;
         p.mod_moves( -to_moves<int>( 1_seconds ) * 2.5 );

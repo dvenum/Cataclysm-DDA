@@ -45,6 +45,7 @@
 /data/shaders/*.dxil
 /data/shaders/*.msl
 /data/shaders/build-*.stamp
+/data/sound/CC-Sounds
 /dep/
 /doxygen_doc/html/*
 /doxygen_doc/latex/*

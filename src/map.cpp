@@ -1852,46 +1852,6 @@ void map::set_temperature_mod( const tripoint_bub_ms &p,
     current_submap->set_temperature_mod( new_temperature_mod );
 }
 
-// Registers the items in @p top (on the map or in a vehicle) that need processing
-static void make_active_in( map &here, const map_cursor &cur, item &top )
-{
-    item_location loc( cur, &top );
-    here.make_active( loc );
-}
-
-static void make_active_in( map &, const vehicle_cursor &cur, item &top )
-{
-    item_location loc( cur, &top );
-    loc.make_active();
-}
-
-// A stack counted by charges that processing converted into a type that isn't (a countdown into a
-// solid) stands for one item per charge it had: puts the other @p copies next to it.
-template <typename veh_or_map_cursor>
-static void split_converted_stack( map &here, item_stack &items, const item &converted,
-                                   item *parent, const veh_or_map_cursor &cur, int copies )
-{
-    if( parent == nullptr ) {
-        for( int i = 0; i < copies; i++ ) {
-            items.insert( here, converted );
-        }
-        return;
-    }
-    item_pocket *const pocket = parent->contained_where( converted );
-    if( pocket == nullptr ) {
-        return;
-    }
-    std::vector<item *> added;
-    pocket->add( converted, copies, added );
-    // the copies are processed like the item: register them through the item on the tile
-    for( item &top : items ) {
-        if( top.has_item( *parent ) ) {
-            make_active_in( here, cur, top );
-            break;
-        }
-    }
-}
-
 bool map::can_see_trap_at( const tripoint_bub_ms &p, const Character &c ) const
 {
     return tr_at( p ).can_see( p, c );

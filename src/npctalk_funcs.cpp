@@ -1040,7 +1040,7 @@ bool talk_function::drop_stolen_item( item &cur_item, npc &p )
     Character &player_character = get_player_character();
     map &here = get_map();
     bool dropped = false;
-    if( cur_item.is_old_owner( p ) ) {
+    if( p.get_faction() && ( cur_item.is_old_owner( p ) || cur_item.is_owned_by( p ) ) ) {
         item to_drop = player_character.i_rem( &cur_item );
         to_drop.remove_old_owner();
         to_drop.set_owner( p );
@@ -1068,8 +1068,6 @@ void talk_function::drop_stolen_item( npc &p )
     }
     if( dropped ) {
         player_character.invalidate_weight_carried_cache();
-    } else {
-        debugmsg( "Failed to drop any stolen items." );
     }
     if( p.known_stolen_item ) {
         p.known_stolen_item = nullptr;

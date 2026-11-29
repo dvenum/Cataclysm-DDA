@@ -1470,9 +1470,58 @@ nc_color item::color_in_inventory( const Character *const ch ) const
     return ret;
 }
 
+void item::resolve_forfeit_claim()
+{
+    if( !has_var( "Forfeited_at" ) ) {
+        return;
+    }
+    const int forfeit_turn = get_var( "Forfeited_at", 0 );
+    const time_duration age = calendar::turn - time_point::from_turn( forfeit_turn );
+
+    // Items marked before Forfeit_faction existed already have the claiming
+    // faction as owner and the dropper as old_owner.
+    const std::string claim_str = get_var( "Forfeit_faction", "" );
+    faction_id claimant;
+    if( !claim_str.empty() ) {
+        claimant = faction_id( claim_str );
+    } else {
+        claimant = get_owner();
+    }
+    if( claimant.is_null() || !claimant.is_valid() ) {
+        erase_var( "Forfeited_at" );
+        erase_var( "Forfeit_faction" );
+        return;
+    }
+
+    const bool hostile = factions_hostile( claimant, get_player_character().get_faction_id() );
+    const time_duration grace = hostile ? 1_hours : 3_days;
+    if( age <= grace ) {
+        if( claim_str.empty() && !get_old_owner().is_null() ) {
+            // Legacy mark within grace: hand ownership back to the dropper and
+            // record the claimant so later checks use it.
+            set_var( "Forfeit_faction", get_owner().str() );
+            set_owner( get_old_owner() );
+        }
+        return;
+    }
+
+    // Claim expired: the faction takes the item, NPCs of that faction will
+    // pick it up organically.
+    set_owner( claimant );
+    erase_var( "Forfeited_at" );
+    erase_var( "Forfeit_faction" );
+}
+
 void item::handle_pickup_ownership( Character &c )
 {
     const map &here = get_map();
+
+    resolve_forfeit_claim();
+    if( has_var( "Forfeited_at" ) && is_owned_by( c ) ) {
+        // Picked up own abandoned property within the grace period.
+        erase_var( "Forfeited_at" );
+        erase_var( "Forfeit_faction" );
+    }
 
     if( is_owned_by( c ) ) {
         return;

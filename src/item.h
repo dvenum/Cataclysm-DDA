@@ -3230,6 +3230,13 @@ class item
         std::string get_old_owner_name() const;
         std::string get_owner_name() const;
         /**
+         * Resolve an abandoned-property mark (Forfeited_at/Forfeit_faction vars,
+         * set when dropping items on foreign camp ground).  Within the grace
+         * period the dropper keeps ownership; after it the claiming faction
+         * takes the item.  Safe to call on any item; does nothing when unmarked.
+         */
+        void resolve_forfeit_claim();
+        /**
          * Strength needed to use this item.  For a gun it depends on who uses it: their archery
          * proficiency lowers a bow's requirement and their posture applies the prone modifiers
          * of the gunmods.

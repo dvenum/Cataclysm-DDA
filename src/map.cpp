@@ -39,6 +39,7 @@
 #include "enum_conversions.h"
 #include "enums.h"
 #include "explosion.h"
+#include "faction.h"
 #include "field.h"
 #include "field_type.h"
 #include "flag.h"
@@ -1306,6 +1307,34 @@ bool generate_uniform_omt( const tripoint_abs_sm &p, const oter_id &terrain_type
     return ret;
 }
 
+// A vehicle left on hostile faction territory becomes theirs once it has been
+// observed there across map loads spanning at least a day.  Runs only on load.
+static void update_vehicle_ownership_claim( vehicle &veh )
+{
+    if( !veh.has_owner() ) {
+        return;
+    }
+    const faction_id veh_owner = veh.get_owner();
+    const std::optional<basecamp *> bcp = overmap_buffer.find_camp( veh.pos_abs_omt().xy() );
+    const faction_id claimant = ( bcp && *bcp ) ? ( *bcp )->get_owner() : faction_id::NULL_ID();
+    if( claimant.is_null() || !factions_hostile( claimant, veh_owner ) ) {
+        veh.claim_check_since = std::nullopt;
+        return;
+    }
+    const std::string cur_pos = veh.sm_pos.to_string();
+    if( !veh.claim_check_since || veh.claim_check_pos != cur_pos ) {
+        veh.claim_check_pos = cur_pos;
+        veh.claim_check_since = calendar::turn;
+        return;
+    }
+    if( calendar::turn - *veh.claim_check_since >= 1_days ) {
+        veh.old_owner = veh_owner;
+        veh.owner = claimant;
+        veh.claim_check_since = std::nullopt;
+        veh.claim_check_pos.clear();
+    }
+}
+
 void map::loadn( const point_bub_sm &grid, bool update_vehicles )
 {
     dbg( D_INFO ) << "map::loadn(game[" << g.get() << "], worldx[" << abs_sub.x()
@@ -1388,6 +1417,7 @@ void map::loadn( const point_bub_sm &grid, bool update_vehicles )
             if( veh->part_count() > 0 ) {
                 // Always fix submap coordinates for easier Z-level-related operations
                 veh->sm_pos = abs_sub.xy() + tripoint_rel_sm{ rebase_rel( grid ), z};
+                update_vehicle_ownership_claim( *veh );
                 iter++;
                 if( main_inbounds ) {
                     _main_requires_cleanup = true;
@@ -1410,6 +1440,20 @@ void map::loadn( const point_bub_sm &grid, bool update_vehicles )
                     map_cache.vehicle_list.insert( veh.get() );
                     if( !veh->loot_zones.empty() ) {
                         map_cache.zone_vehicles.insert( veh.get() );
+                    }
+                }
+            }
+        }
+
+        // Abandoned-property sweep: resolve forfeit marks on items lying on
+        // the ground.  Ownership transfers (or stays reclaimable) only happen
+        // here on load and lazily on pickup — nothing runs periodically.
+        for( int sx = 0; sx < SEEX; ++sx ) {
+            for( int sy = 0; sy < SEEY; ++sy ) {
+                const point_sm_ms l( sx, sy );
+                for( item &itm : tmpsub->get_items( l ) ) {
+                    if( itm.has_var( "Forfeited_at" ) ) {
+                        itm.resolve_forfeit_claim();
                     }
                 }
             }

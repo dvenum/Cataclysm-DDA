@@ -620,9 +620,11 @@ std::vector<item_location> put_into_vehicle_or_drop( Character &you, item_drop_r
                 if( !actual_camp->allowed_access_by( you, true ) ) {
                     std::list<item> copy_items = items;
                     for( item &copy : copy_items ) {
-                        copy.set_owner( actual_camp->get_owner() );
+                        // The item stays yours for now; the mark only records that it was
+                        // abandoned on foreign ground.  Ownership transfers to the camp
+                        // when the grace period expires (see item::resolve_forfeit_claim).
                         copy.set_var( "Forfeited_at", to_turn<int>( calendar::turn ) );
-                        copy.set_old_owner( you.get_faction_id() );
+                        copy.set_var( "Forfeit_faction", actual_camp->get_owner().str() );
                     }
                     return drop_on_map( you, reason, copy_items, here, where );
                 }

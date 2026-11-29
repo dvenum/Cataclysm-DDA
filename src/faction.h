@@ -255,4 +255,12 @@ class faction_manager
         faction *get( const faction_id &id, bool complain = true );
 };
 
+/**
+ * Whether two factions are hostile to each other for ownership purposes
+ * (abandoned goods and parked vehicles get claimed).  kill_on_sight
+ * relations in either direction count; when one side is the player's
+ * faction, that faction's guaranteed_hostile() also counts.
+ */
+bool factions_hostile( const faction_id &a, const faction_id &b );
+
 #endif // CATA_SRC_FACTION_H

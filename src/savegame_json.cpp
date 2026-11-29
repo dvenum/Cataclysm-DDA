@@ -4048,6 +4048,8 @@ void vehicle::deserialize( const JsonObject &data )
     owner = faction_id( temp_id );
     old_owner = faction_id( temp_old_id );
     data.read( "theft_time", theft_time );
+    data.read( "claim_check_pos", claim_check_pos );
+    data.read( "claim_check_since", claim_check_since );
 
     deserialize_parts( data.get_array( "parts" ) );
 
@@ -4154,6 +4156,8 @@ void vehicle::serialize( JsonOut &json ) const
     json.member( "owner", owner );
     json.member( "old_owner", old_owner );
     json.member( "theft_time", theft_time );
+    json.member( "claim_check_pos", claim_check_pos );
+    json.member( "claim_check_since", claim_check_since );
     json.member( "parts", real_parts() );
     json.member( "tags", tags );
     json.member( "fuel_remainder", fuel_remainder );

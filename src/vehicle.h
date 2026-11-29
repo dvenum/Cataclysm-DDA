@@ -2449,6 +2449,11 @@ class vehicle
         faction_id owner = faction_id::NULL_ID();
         // The faction that previously owned this vehicle
         faction_id old_owner = faction_id::NULL_ID();
+        // Position (as "x,y,z") and time the vehicle was first observed parked on
+        // hostile faction territory; the map-load sweep uses them to transfer
+        // ownership of abandoned vehicles.
+        std::string claim_check_pos;
+        std::optional<time_point> claim_check_since;
 
     private:
         mutable double coefficient_air_resistance = 1; // NOLINT(cata-serialize)

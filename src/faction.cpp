@@ -744,3 +744,25 @@ bool string_id<faction>::is_valid() const
 {
     return g->faction_manager_ptr->get( *this, false ) != nullptr;
 }
+
+bool factions_hostile( const faction_id &a, const faction_id &b )
+{
+    if( a.is_null() || b.is_null() || a == b ) {
+        return false;
+    }
+    faction *const fa = g->faction_manager_ptr->get( a, false );
+    faction *const fb = g->faction_manager_ptr->get( b, false );
+    if( fa == nullptr || fb == nullptr ) {
+        return false;
+    }
+    if( fa->has_relationship( b, npc_factions::relationship::kill_on_sight ) ||
+        fb->has_relationship( a, npc_factions::relationship::kill_on_sight ) ) {
+        return true;
+    }
+    const faction_id player_fac = get_player_character().get_faction_id();
+    if( ( a == player_fac && fb->guaranteed_hostile() ) ||
+        ( b == player_fac && fa->guaranteed_hostile() ) ) {
+        return true;
+    }
+    return false;
+}

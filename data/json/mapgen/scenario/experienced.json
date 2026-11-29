@@ -1,8 +1,8 @@
 [
   {
     "type": "mapgen",
-    "om_terrain": [ "shelter_experienced" ],
-    "//": "Made with the Experienced start in mind. Its own variant due to different furniture and item spawn locations.",
+    "om_terrain": "shelter_experienced",
+    "//": "Made with the Experienced start in mind. Its own mapgen due to different furniture and item spawn locations, and because slocs can't specify a specific subnest",
     "object": {
       "fill_ter": "t_region_groundcover_urban",
       "rows": [
@@ -150,6 +150,124 @@
       ],
       "terrain": { "2": { "param": "roof_type", "fallback": "t_flat_roof" } },
       "place_items": [ { "item": "SUS_trash_roof", "x": [ 5, 17 ], "y": [ 9, 22 ], "chance": 50, "repeat": [ 1, 3 ] } ]
+    }
+  },
+  {
+    "type": "mapgen",
+    "om_terrain": "s_gas_experienced",
+    "object": {
+      "fill_ter": "t_floor",
+      "rows": [
+        "________________________",
+        "________________________",
+        "________________________",
+        "________________________",
+        "________________________",
+        "_______G________D_______",
+        "________________________",
+        "________________________",
+        "________________________",
+        ".|~~~~~~~|    |~~~~~~~|.",
+        ".~                    ~.",
+        ".~      ss           g~.",
+        ".####0#####33#####0####.",
+        ".#9999  9e      >S br9#.",
+        ".#      9a      >    t#.",
+        ".#9999  9w      >     #.",
+        ".#              >  >>>#.",
+        ".#FFFFFFFF            #.",
+        ".#||||||||||3|||||||  #.",
+        ".#@@  BC|AP|  >ÁUof|3|#.",
+        ".#@@   C|;'3       |';#.",
+        ".#:     ||||  B6B R|''#.",
+        "4#:  H  3     B6B =|A'#.",
+        ".##00#####0############."
+      ],
+      "palettes": [ "parametrized_walls_palette", "parametrized_linoleum_palette", "commercial" ],
+      "terrain": {
+        "A": { "param": "linoleum_color", "fallback": "t_linoleum_gray" },
+        "P": { "param": "linoleum_color", "fallback": "t_linoleum_gray" },
+        ";": { "param": "linoleum_color", "fallback": "t_linoleum_gray" },
+        "'": { "param": "linoleum_color", "fallback": "t_linoleum_gray" },
+        ".": "t_region_groundcover_urban",
+        "0": [ "t_window_boarded" ],
+        "3": "t_door_c",
+        "=": "t_thconc_floor",
+        "~": "t_railing",
+        "_": "t_pavement",
+        "4": "t_gutter_downspout"
+      },
+      "furniture": {
+        "6": "f_table",
+        "9": "f_rack",
+        "t": "f_rack",
+        "a": "f_rack",
+        "w": "f_rack",
+        "e": "f_rack",
+        ":": "f_dresser",
+        "=": "f_woodstove",
+        "o": "f_oven",
+        ">": "f_counter",
+        "U": "f_cupboard",
+        "?": "f_sofa",
+        "@": "f_bed",
+        "A": "f_sink",
+        "Á": "f_sink",
+        "B": "f_chair",
+        "C": "f_desk",
+        "F": { "param": "display_fridge", "fallback": "f_glass_fridge" },
+        "f": "f_fridge",
+        "H": "f_armchair",
+        "S": "f_stool",
+        "s": "f_camp_chair",
+        "P": "f_shower"
+      },
+      "item": {
+        "r": [ { "item": "box_battery_charger" }, { "item": "extension_cable" } ],
+        "b": { "item": "battery_car" },
+        "g": [ { "item": "portable_generator" }, { "item": "jerrycan" } ]
+      },
+      "toilets": { ";": {  } },
+      "gaspumps": { "G": { "fuel": "gasoline" }, "D": { "fuel": "diesel" } },
+      "items": {
+        "U": [
+          { "item": "SUS_silverware", "chance": 100 },
+          { "item": "SUS_dishes", "chance": 100 },
+          { "item": "SUS_cookware", "chance": 75 },
+          { "item": "SUS_appliances_cupboard", "chance": 75 }
+        ],
+        "Á": [
+          { "item": "SUS_kitchen_sink", "chance": 100 },
+          { "item": "SUS_cookware", "chance": 100, "repeat": 2 },
+          { "item": "tools_lighting", "chance": 100 },
+          { "item": "firestarter_experienced", "chance": 100 }
+        ],
+        "A": { "item": "1st_aid_experienced", "chance": 100 },
+        "o": { "item": "SUS_oven", "chance": 100 },
+        ";": { "item": "SUS_toilet", "chance": 100 },
+        "@": { "item": "bed", "chance": 25 },
+        "C": { "item": "SUS_office_desk", "chance": 33 },
+        "f": { "item": "SUS_fridge", "chance": 10 },
+        "F": { "item": "SUS_fridge_breakroom", "chance": 10 },
+        ":": [ { "item": "SUS_dresser_mens", "chance": 25 }, { "item": "SUS_dresser_womens", "chance": 25 } ],
+        "t": { "item": "tools_experienced", "chance": 100 },
+        "a": [ { "item": "armor_experienced", "chance": 100 }, { "item": "sewing_experienced", "chance": 100 } ],
+        "w": { "item": "melee_experienced", "chance": 100, "repeat": [ 1, 2 ] },
+        "R": { "item": "stash_wood", "chance": 100, "repeat": [ 2, 4 ] },
+        "e": [
+          { "item": "cannedfood", "chance": 100, "repeat": [ 9, 12 ] },
+          { "item": "bugout_water", "chance": 100, "repeat": [ 2, 3 ] }
+        ]
+      },
+      "place_items": [
+        { "item": "cash_register_random", "x": 16, "y": [ 13, 16 ], "chance": 100 },
+        { "item": "snacks", "x": [ 2, 5 ], "y": 15, "chance": 80, "repeat": [ 1, 3 ] },
+        { "item": "behindcounter", "x": [ 21, 21 ], "y": [ 13, 14 ], "chance": 80, "repeat": [ 1, 3 ] },
+        { "item": "road", "x": [ 20, 20 ], "y": [ 13, 14 ], "chance": 80, "repeat": [ 1, 4 ] },
+        { "item": "camping", "x": [ 8, 8 ], "y": [ 15, 15 ], "chance": 90, "repeat": [ 1, 10 ] },
+        { "item": "magazines", "x": [ 8, 8 ], "y": [ 13, 15 ], "chance": 90, "repeat": [ 1, 25 ] },
+        { "item": "softdrugs", "x": [ 8, 8 ], "y": [ 13, 15 ], "chance": 80, "repeat": [ 1, 4 ] }
+      ]
     }
   },
   {

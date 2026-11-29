@@ -309,7 +309,8 @@ void map::smash_items( const tripoint_bub_ms &p, int power, const std::string &c
             continue;
         }
 
-        if( vp_wheel != nullptr && vehicle::hit_probability( *i, vp_wheel ) < rng_float( 0.0, 1.0 ) ) {
+        if( vp_wheel != nullptr && !i->is_corpse() &&
+            vehicle::hit_probability( *i, vp_wheel ) < rng_float( 0.0, 1.0 ) ) {
             // The wheel missed the item, move on to the next one
             i++;
             continue;
@@ -351,20 +352,35 @@ void map::smash_items( const tripoint_bub_ms &p, int power, const std::string &c
             power -= material_factor;
 
             // Wheels running over items can do one of three things to the item:
-            // For non-pulped corpses, they can gib the corpse.
+            // For revivable corpses, they are almost always gibbed - a body on
+            // the road cannot be rolled over without being crushed.  Rarely the
+            // corpse is thrown aside instead.
             // For salvageable items, they salvage them, at extreme loss. e.g. a pile of sticks can be turned into scattered "splintered wood"
             // For all other items they are either ejected (rarely) or the wheels roll over them (do nothing).
-            if( relative_mass < 0.5 && i->is_corpse() && i->can_revive() ) {
-                damaged_item_name = i->tname();
-                items_damaged++;
-                items_destroyed++;
-                // Extremely funny implementation: Making a fake monster and splattering it.
-                monster mon( i->get_corpse_mon()->id );
-                // Remove the corpse first, to make sure we have space for the resulting gibs.
-                i = i_rem( p, i );
-                mon.set_hp( mon.get_hp_max() * -2 );
-                mon.setpos( get_abs( p ) );
-                mdeath::splatter( this, mon );
+            if( i->is_corpse() && i->can_revive() ) {
+                if( !one_in( 10 ) ) {
+                    damaged_item_name = i->tname();
+                    items_damaged++;
+                    items_destroyed++;
+                    // Extremely funny implementation: Making a fake monster and splattering it.
+                    monster mon( i->get_corpse_mon()->id );
+                    // Remove the corpse first, to make sure we have space for the resulting gibs.
+                    i = i_rem( p, i );
+                    mon.set_hp( mon.get_hp_max() * -2 );
+                    mon.setpos( get_abs( p ) );
+                    mdeath::splatter( this, mon );
+                } else {
+                    // Thrown aside: try to move the corpse to an adjacent tile
+                    const point_rel_ms move_to( rng( -1, 1 ), rng( -1, 1 ) );
+                    const tripoint_bub_ms dest = p + move_to;
+                    if( move_to != point_rel_ms() && inbounds( dest ) &&
+                        can_put_items_ter_furn( dest ) &&
+                        !add_item_or_charges( dest, *i, false ).is_null() ) {
+                        i = i_rem( p, i );
+                    } else {
+                        i++;
+                    }
+                }
             } else if( i->is_salvageable() ) {
                 damaged_item_name = i->tname();
                 items_damaged++;

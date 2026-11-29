@@ -697,61 +697,51 @@
   {
     "type": "vehicle_part",
     "id": "engine_1cyl",
-    "copy-from": "engine_1cyl",
     "extend": { "flags": [ "E_GASOLINE" ] }
   },
   {
     "type": "vehicle_part",
     "id": "engine_1cyl_large",
-    "copy-from": "engine_1cyl_large",
     "extend": { "flags": [ "E_GASOLINE" ] }
   },
   {
     "type": "vehicle_part",
     "id": "engine_1cyl_med",
-    "copy-from": "engine_1cyl_med",
     "extend": { "flags": [ "E_GASOLINE" ] }
   },
   {
     "type": "vehicle_part",
     "id": "engine_1cyl_small",
-    "copy-from": "engine_1cyl_small",
     "extend": { "flags": [ "E_GASOLINE" ] }
   },
   {
     "type": "vehicle_part",
     "id": "engine_inline4",
-    "copy-from": "engine_inline4",
     "extend": { "flags": [ "E_GASOLINE" ] }
   },
   {
     "type": "vehicle_part",
     "id": "engine_v6",
-    "copy-from": "engine_v6",
     "extend": { "flags": [ "E_GASOLINE" ] }
   },
   {
     "type": "vehicle_part",
     "id": "engine_v8",
-    "copy-from": "engine_v8",
     "extend": { "flags": [ "E_GASOLINE" ] }
   },
   {
     "type": "vehicle_part",
     "id": "engine_v12",
-    "copy-from": "engine_v12",
     "extend": { "flags": [ "E_GASOLINE" ] }
   },
   {
     "type": "vehicle_part",
     "id": "engine_vtwin",
-    "copy-from": "engine_vtwin",
     "extend": { "flags": [ "E_GASOLINE" ] }
   },
   {
     "type": "vehicle_part",
     "id": "xedra_genset",
-    "copy-from": "xedra_genset",
     "extend": { "flags": [ "E_GASOLINE" ] }
   },
   {

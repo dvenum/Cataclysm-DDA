@@ -30,6 +30,7 @@
 #include "event_bus.h"
 #include "explosion.h"
 #include "field.h"
+#include "flag.h"
 #include "field_type.h"
 #include "fungal_effects.h"
 #include "item.h"
@@ -352,12 +353,16 @@ void map::smash_items( const tripoint_bub_ms &p, int power, const std::string &c
             power -= material_factor;
 
             // Wheels running over items can do one of three things to the item:
-            // For revivable corpses, they are almost always gibbed - a body on
-            // the road cannot be rolled over without being crushed.  Rarely the
-            // corpse is thrown aside instead.
+            // For intact corpses (not dressed, quartered, skinned or pulped),
+            // they are almost always gibbed - a body on the road cannot be
+            // rolled over without being crushed.  Rarely it is thrown aside.
             // For salvageable items, they salvage them, at extreme loss. e.g. a pile of sticks can be turned into scattered "splintered wood"
             // For all other items they are either ejected (rarely) or the wheels roll over them (do nothing).
-            if( i->is_corpse() && i->can_revive() ) {
+            const bool intact_corpse = i->is_corpse() &&
+                                       !( i->has_flag( flag_FIELD_DRESS ) || i->has_flag( flag_FIELD_DRESS_FAILED ) ||
+                                          i->has_flag( flag_QUARTERED ) || i->has_flag( flag_SKINNED ) ||
+                                          i->has_flag( flag_PULPED ) );
+            if( intact_corpse ) {
                 if( !one_in( 10 ) ) {
                     damaged_item_name = i->tname();
                     items_damaged++;

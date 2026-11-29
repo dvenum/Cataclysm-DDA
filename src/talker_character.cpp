@@ -750,11 +750,23 @@ bool talker_character_const::can_stash_weapon() const
 bool talker_character_const::has_stolen_item( const_talker const &guy ) const
 {
     const Character *owner = guy.get_const_character();
-    if( owner ) {
-        for( const item *&elem : me_chr_const->inv_dump() ) {
-            if( elem->is_old_owner( *owner, true ) ) {
+    if( !owner ) {
+        return false;
+    }
+    const std::function<bool( const item & )> check = [&owner, &check]( const item & it ) {
+        if( it.is_old_owner( *owner ) ) {
+            return true;
+        }
+        for( const item *contained : it.all_items_top() ) {
+            if( check( *contained ) ) {
                 return true;
             }
+        }
+        return false;
+    };
+    for( const item *&elem : me_chr_const->inv_dump() ) {
+        if( check( *elem ) ) {
+            return true;
         }
     }
     return false;

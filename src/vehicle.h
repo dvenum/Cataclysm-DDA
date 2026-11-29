@@ -2032,7 +2032,7 @@ class vehicle
 
         // Calculates damage on the wheel from running over item and adds damage levels and messages to the vector if needed.
         void damage_wheel_on_item( vehicle_part *vp_wheel, const item &it,
-                                   std::vector<std::string> *messages ) const;
+                                   std::vector<std::string> *messages );
         // Applies the next fault of the wheel's "runover" fault chain (see doc/JSON/JSON_INFO.md
         // on faults); its message goes to @p messages. False if nothing changed.
         static bool apply_runover_faults( vehicle_part &wheel, std::vector<std::string> *messages );

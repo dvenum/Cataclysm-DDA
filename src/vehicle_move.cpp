@@ -26,6 +26,7 @@
 #include "enums.h"
 #include "event.h"
 #include "explosion.h"
+#include "flag.h"
 #include "fault.h"
 #include "field.h"
 #include "game.h"
@@ -1397,18 +1398,46 @@ bool vehicle::apply_runover_faults( vehicle_part &wheel, std::vector<std::string
 }
 
 void vehicle::damage_wheel_on_item( vehicle_part *vp_wheel, const item &it,
-                                    std::vector<std::string> *messages ) const
+                                    std::vector<std::string> *messages )
 {
-    if( !it.has_flag( json_flag_PUNCTURE_VEHICLE_WHEELS ) ) {
+    if( !it.has_flag( json_flag_PUNCTURE_VEHICLE_WHEELS ) || vp_wheel->is_broken() ||
+        vp_wheel->get_base().has_flag( flag_UNBREAKABLE ) ) {
         return;
     }
 
-    const double chance_to_damage = wheel_damage_chance_vs_item( it, *vp_wheel );
-
-    if( chance_to_damage > 0.0 && chance_to_damage >= rng_float( 0.0, 1.0 ) ) {
-        apply_runover_faults( *vp_wheel, messages );
-        refresh_pivot( get_map() );
+    // Running over debris gradually wears the wheel down instead of puncturing
+    // it: each hit adds a small amount of damage, scaled by how much harder the
+    // item is than the wheel's rubber (same ratio as wheel_damage_chance_vs_item,
+    // but without the RESIST_RUNOVER_DAMAGE bonus - tougher wheels already last
+    // longer thanks to their higher durability).  A maximally hard hit destroys
+    // a 200-durability wheel in ~120 runovers, an 800-durability one in ~480.
+    const int durability = vp_wheel->info().durability;
+    const int max_damage = vp_wheel->max_damage();
+    if( durability <= 0 || max_damage <= 0 ) {
         return;
+    }
+    const double wheel_hardness = item_hardness_calc( vp_wheel->get_base() ).first;
+    const double item_hardness = item_hardness_calc( it ).second;
+    const double severity = std::min( std::pow( item_hardness / wheel_hardness, 2.0 ), 1.0 );
+    const int wear = std::lround( severity * max_damage * ( 1.0 / 0.6 ) / durability );
+    if( wear <= 0 ) {
+        return;
+    }
+
+    // force_set_damage() is used on purpose: mod_damage() would also apply
+    // automatic degradation and roll random "mechanical_damage" faults, which
+    // for wheels means flat tires - exactly what runover wear must not cause.
+    vp_wheel->base.force_set_damage( vp_wheel->damage() + wear );
+
+    if( vp_wheel->is_broken() ) {
+        if( vp_wheel->has_fake && vp_wheel->fake_part_at < static_cast<int>( parts.size() ) ) {
+            parts[vp_wheel->fake_part_at].base = vp_wheel->base;
+        }
+        refresh_pivot( get_map() );
+        if( messages != nullptr ) {
+            messages->emplace_back( string_format( _( "The %1$s's %2$s is wrecked!" ),
+                                                    disp_name(), vp_wheel->name() ) );
+        }
     }
 }
 

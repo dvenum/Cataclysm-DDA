@@ -1408,5 +1408,62 @@
     "components": [ [ [ "steel_section_short", 3 ] ] ],
     "autolearn": true,
     "//0": "this needs to be looked over by someome who knows how to weld. though that probably applies to every single welding recipe or a lot of 'em including the welding_standard requirement"
+  },
+  {
+    "type": "recipe",
+    "result": "lpg_conversion_kit",
+    "id_suffix": "donor",
+    "activity_level": "MODERATE_EXERCISE",
+    "category": "CC_OTHER",
+    "subcategory": "CSC_OTHER_VEHICLE",
+    "skill_used": "mechanics",
+    "difficulty": 6,
+    "time": "3 h",
+    "autolearn": true,
+    "using": [
+      [ "welding_standard", 10 ],
+      [ "soldering_standard", 20 ]
+    ],
+    "components": [
+      [ [ "scuba_regulator", 1 ] ],
+      [ [ "hd_valve", 1 ] ],
+      [ [ "filter_liquid", 1 ] ],
+      [ [ "thermostat", 1 ] ],
+      [ [ "processor", 1 ] ],
+      [ [ "hose", 2 ] ],
+      [ [ "pipe", 1 ] ],
+      [ [ "cable", 10 ] ],
+      [ [ "e_scrap", 1 ] ],
+      [ [ "gasket_plastic_set", 1 ] ]
+    ]
+  },
+  {
+    "type": "recipe",
+    "result": "lpg_conversion_kit",
+    "id_suffix": "improvised",
+    "activity_level": "MODERATE_EXERCISE",
+    "category": "CC_OTHER",
+    "subcategory": "CSC_OTHER_VEHICLE",
+    "skill_used": "mechanics",
+    "difficulty": 7,
+    "time": "12 h",
+    "autolearn": true,
+    "using": [
+      [ "welding_standard", 10 ],
+      [ "soldering_standard", 20 ]
+    ],
+    "components": [
+      [ [ "pressure_gauge", 2 ] ],
+      [ [ "hd_valve", 2 ] ],
+      [ [ "thermostat", 1 ] ],
+      [ [ "pipe", 3 ] ],
+      [ [ "hose", 3 ] ],
+      [ [ "processor", 1 ] ],
+      [ [ "e_scrap", 3 ] ],
+      [ [ "cable", 20 ] ],
+      [ [ "filter_liquid", 1 ] ],
+      [ [ "gasket_plastic_set", 1 ] ],
+      [ [ "scrap", 5 ] ]
+    ]
   }
 ]

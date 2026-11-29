@@ -396,6 +396,10 @@
     "info": "Burns diesel or JP8 fuel from a tank in the vehicle.  Can also burn biodiesel or kerosene, though somewhat less efficiently."
   },
   {
+    "id": "E_GASOLINE",
+    "type": "json_flag"
+  },
+  {
     "id": "E_HEATER",
     "type": "json_flag"
   },
@@ -485,6 +489,11 @@
   {
     "id": "LOW_FINAL_AIR_DRAG",
     "type": "json_flag"
+  },
+  {
+    "id": "LPG_CONVERSION",
+    "type": "json_flag",
+    "requires_flag": "E_GASOLINE"
   },
   {
     "id": "MOUNTABLE",

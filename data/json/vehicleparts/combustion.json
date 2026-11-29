@@ -693,5 +693,116 @@
       }
     },
     "damage_reduction": { "all": 100 }
+  },
+  {
+    "type": "vehicle_part",
+    "id": "engine_1cyl",
+    "copy-from": "engine_1cyl",
+    "extend": { "flags": [ "E_GASOLINE" ] }
+  },
+  {
+    "type": "vehicle_part",
+    "id": "engine_1cyl_large",
+    "copy-from": "engine_1cyl_large",
+    "extend": { "flags": [ "E_GASOLINE" ] }
+  },
+  {
+    "type": "vehicle_part",
+    "id": "engine_1cyl_med",
+    "copy-from": "engine_1cyl_med",
+    "extend": { "flags": [ "E_GASOLINE" ] }
+  },
+  {
+    "type": "vehicle_part",
+    "id": "engine_1cyl_small",
+    "copy-from": "engine_1cyl_small",
+    "extend": { "flags": [ "E_GASOLINE" ] }
+  },
+  {
+    "type": "vehicle_part",
+    "id": "engine_inline4",
+    "copy-from": "engine_inline4",
+    "extend": { "flags": [ "E_GASOLINE" ] }
+  },
+  {
+    "type": "vehicle_part",
+    "id": "engine_v6",
+    "copy-from": "engine_v6",
+    "extend": { "flags": [ "E_GASOLINE" ] }
+  },
+  {
+    "type": "vehicle_part",
+    "id": "engine_v8",
+    "copy-from": "engine_v8",
+    "extend": { "flags": [ "E_GASOLINE" ] }
+  },
+  {
+    "type": "vehicle_part",
+    "id": "engine_v12",
+    "copy-from": "engine_v12",
+    "extend": { "flags": [ "E_GASOLINE" ] }
+  },
+  {
+    "type": "vehicle_part",
+    "id": "engine_vtwin",
+    "copy-from": "engine_vtwin",
+    "extend": { "flags": [ "E_GASOLINE" ] }
+  },
+  {
+    "type": "vehicle_part",
+    "id": "xedra_genset",
+    "copy-from": "xedra_genset",
+    "extend": { "flags": [ "E_GASOLINE" ] }
+  },
+  {
+    "type": "vehicle_part",
+    "id": "lpg_conversion",
+    "name": { "str": "LPG conversion kit" },
+    "description": "A propane vaporizer-regulator, injector fittings, and associated plumbing connected to this gasoline engine.  Allows the engine to consume propane from vehicle tanks.",
+    "looks_like": "muffler",
+    "categories": [ "movement" ],
+    "color": "light_cyan",
+    "broken_color": "red",
+    "damage_modifier": 50,
+    "durability": 80,
+    "item": "lpg_conversion_kit",
+    "requirements": {
+      "install": {
+        "skills": [ [ "mechanics", 4 ] ],
+        "time": "45 m",
+        "using": [
+          [ "vehicle_wrench_2", 1 ],
+          [ "soldering_standard", 10 ]
+        ]
+      },
+      "removal": {
+        "skills": [ [ "mechanics", 3 ] ],
+        "time": "30 m",
+        "using": [ [ "vehicle_wrench_2", 1 ] ]
+      },
+      "repair": {
+        "skills": [ [ "mechanics", 5 ] ],
+        "time": "30 m",
+        "using": [
+          [ "soldering_standard", 5 ],
+          [ "repair_welding_standard", 1 ]
+        ]
+      }
+    },
+    "flags": [ "LPG_CONVERSION" ],
+    "breaks_into": [
+      { "item": "scrap", "count": [ 4, 8 ] },
+      { "item": "hose", "prob": 50 },
+      { "item": "copper_wire", "count": [ 1, 3 ] },
+      { "item": "e_scrap", "count": [ 0, 1 ] },
+      { "item": "plastic_chunk", "count": [ 1, 2 ] }
+    ],
+    "damage_reduction": { "all": 5 },
+    "variants": [
+      {
+        "symbols": ";",
+        "symbols_broken": "#"
+      }
+    ]
   }
 ]

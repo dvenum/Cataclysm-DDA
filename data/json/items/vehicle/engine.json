@@ -423,5 +423,21 @@
     "volume": "500 L",
     "price": "300 USD",
     "price_postapoc": "20 USD"
+  },
+  {
+    "type": "ITEM",
+    "id": "lpg_conversion_kit",
+    "name": { "str": "LPG conversion kit" },
+    "description": "An assembled propane port-injection system for a gasoline engine.  Contains a pressure regulator adapted from SCUBA equipment, a coolant-heated vaporizer, a shutoff valve, filters, pressure and temperature monitoring hardware, an injection control board, and an injector rail with associated plumbing and wiring.  The propane tank is not included.",
+    "category": "veh_parts",
+    "weight": "12 kg",
+    "volume": "10 L",
+    "longest_side": "50 cm",
+    "price": "800 USD",
+    "price_postapoc": "75 USD",
+    "material": [ "steel", "aluminum", "brass", "rubber", "plastic" ],
+    "symbol": ";",
+    "color": "light_cyan",
+    "looks_like": "muffler"
   }
 ]

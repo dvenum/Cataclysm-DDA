@@ -354,38 +354,30 @@ void map::smash_items( const tripoint_bub_ms &p, int power, const std::string &c
 
             // Wheels running over items can do one of three things to the item:
             // For intact corpses (not dressed, quartered, skinned or pulped),
-            // they are almost always gibbed - a body on the road cannot be
-            // rolled over without being crushed.  Rarely it is thrown aside.
+            // heavy vehicles gib them - a body on the road cannot be rolled
+            // over without being crushed - while light bikes mostly skip over
+            // them.  The chance scales with vehicle mass vs corpse weight.
             // For salvageable items, they salvage them, at extreme loss. e.g. a pile of sticks can be turned into scattered "splintered wood"
             // For all other items they are either ejected (rarely) or the wheels roll over them (do nothing).
             const bool intact_corpse = i->is_corpse() &&
                                        !( i->has_flag( flag_FIELD_DRESS ) || i->has_flag( flag_FIELD_DRESS_FAILED ) ||
                                           i->has_flag( flag_QUARTERED ) || i->has_flag( flag_SKINNED ) ||
                                           i->has_flag( flag_PULPED ) );
-            if( intact_corpse ) {
-                if( !one_in( 10 ) ) {
-                    damaged_item_name = i->tname();
-                    items_damaged++;
-                    items_destroyed++;
-                    // Extremely funny implementation: Making a fake monster and splattering it.
-                    monster mon( i->get_corpse_mon()->id );
-                    // Remove the corpse first, to make sure we have space for the resulting gibs.
-                    i = i_rem( p, i );
-                    mon.set_hp( mon.get_hp_max() * -2 );
-                    mon.setpos( get_abs( p ) );
-                    mdeath::splatter( this, mon );
-                } else {
-                    // Thrown aside: try to move the corpse to an adjacent tile
-                    const point_rel_ms move_to( rng( -1, 1 ), rng( -1, 1 ) );
-                    const tripoint_bub_ms dest = p + move_to;
-                    if( move_to != point_rel_ms() && inbounds( dest ) &&
-                        can_put_items_ter_furn( dest ) &&
-                        !add_item_or_charges( dest, *i, false ).is_null() ) {
-                        i = i_rem( p, i );
-                    } else {
-                        i++;
-                    }
-                }
+            // ~9% for a 150 kg bike over an 81.5 kg zombie, ~92% for a 1500 kg rig
+            const double gib_chance = intact_corpse ?
+                                      std::clamp( 0.05 * veh->total_mass( *this ).value() / i->weight().value(),
+                                                  0.0, 0.95 ) : 0.0;
+            if( gib_chance >= rng_float( 0.0, 1.0 ) ) {
+                damaged_item_name = i->tname();
+                items_damaged++;
+                items_destroyed++;
+                // Extremely funny implementation: Making a fake monster and splattering it.
+                monster mon( i->get_corpse_mon()->id );
+                // Remove the corpse first, to make sure we have space for the resulting gibs.
+                i = i_rem( p, i );
+                mon.set_hp( mon.get_hp_max() * -2 );
+                mon.setpos( get_abs( p ) );
+                mdeath::splatter( this, mon );
             } else if( i->is_salvageable() ) {
                 damaged_item_name = i->tname();
                 items_damaged++;

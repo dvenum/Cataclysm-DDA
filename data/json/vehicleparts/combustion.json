@@ -43,6 +43,7 @@
     "type": "vehicle_part",
     "fuel_type": "gasoline",
     "m2c": 60,
+    "extend": { "flags": [ "E_GASOLINE" ] },
     "//": "30% energy efficiency",
     "//2": "A combustion engine.  Burns gasoline fuel from a tank in the vehicle."
   },
@@ -693,56 +694,6 @@
       }
     },
     "damage_reduction": { "all": 100 }
-  },
-  {
-    "type": "vehicle_part",
-    "id": "engine_1cyl",
-    "extend": { "flags": [ "E_GASOLINE" ] }
-  },
-  {
-    "type": "vehicle_part",
-    "id": "engine_1cyl_large",
-    "extend": { "flags": [ "E_GASOLINE" ] }
-  },
-  {
-    "type": "vehicle_part",
-    "id": "engine_1cyl_med",
-    "extend": { "flags": [ "E_GASOLINE" ] }
-  },
-  {
-    "type": "vehicle_part",
-    "id": "engine_1cyl_small",
-    "extend": { "flags": [ "E_GASOLINE" ] }
-  },
-  {
-    "type": "vehicle_part",
-    "id": "engine_inline4",
-    "extend": { "flags": [ "E_GASOLINE" ] }
-  },
-  {
-    "type": "vehicle_part",
-    "id": "engine_v6",
-    "extend": { "flags": [ "E_GASOLINE" ] }
-  },
-  {
-    "type": "vehicle_part",
-    "id": "engine_v8",
-    "extend": { "flags": [ "E_GASOLINE" ] }
-  },
-  {
-    "type": "vehicle_part",
-    "id": "engine_v12",
-    "extend": { "flags": [ "E_GASOLINE" ] }
-  },
-  {
-    "type": "vehicle_part",
-    "id": "engine_vtwin",
-    "extend": { "flags": [ "E_GASOLINE" ] }
-  },
-  {
-    "type": "vehicle_part",
-    "id": "xedra_genset",
-    "extend": { "flags": [ "E_GASOLINE" ] }
   },
   {
     "type": "vehicle_part",

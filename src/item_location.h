@@ -66,6 +66,11 @@ class item_location : public visitable
         item_location( const vehicle_cursor &vc, item *which );
         item_location( const item_location &container, item *which );
         item_location( temp_crafting_inventory &inv, item *which );
+        // Location of an item that lives outside the world (e.g. a copy owned by an
+        // activity actor, like the liquid from an infinite source such as a water pump).
+        // The item must outlive the location. Operations needing a world position,
+        // inventory or container semantics are unsupported.
+        explicit item_location( item *which );
 
 
         void serialize( JsonOut &js ) const;

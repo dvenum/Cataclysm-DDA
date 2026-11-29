@@ -109,6 +109,7 @@ class item_location::impl
         class item_on_person;
         class item_on_vehicle;
         class item_in_crafting_inventory;
+        class item_detached;
         class nowhere;
 
         impl() = default;
@@ -243,6 +244,78 @@ class item_location::impl::nowhere : public item_location::impl
         }
 
         void serialize( JsonOut &js ) const override {
+            js.start_object();
+            js.member( "type", "null" );
+            js.end_object();
+        }
+
+        units::volume volume_capacity() const override {
+            return units::volume();
+        }
+
+        units::mass weight_capacity() const override {
+            return units::mass();
+        }
+
+        bool check_parent_capacity_recursive() const override {
+            return false;
+        }
+};
+
+// Location of an item owned outside the world (e.g. consume_activity_actor's copy of
+// liquid from an infinite source). Valid while the item lives; world-position and
+// container operations are unsupported, same as nowhere but with a live target.
+class item_location::impl::item_detached : public item_location::impl
+{
+    public:
+        explicit item_detached( item *which ) : impl( which ) {}
+
+        type where() const override {
+            return type::invalid;
+        }
+
+        tripoint_bub_ms pos_bub( const map & ) const override {
+            debugmsg( "invalid use of detached item_location" );
+            return tripoint_bub_ms::min;
+        }
+
+        tripoint_abs_ms pos_abs() const override {
+            debugmsg( "invalid use of detached item_location" );
+            return tripoint_abs_ms::min;
+        }
+
+        Character *carrier() const override {
+            return nullptr;
+        }
+
+        std::string describe( const Character * ) const override {
+            debugmsg( "invalid use of detached item_location" );
+            return "";
+        }
+
+        item_location obtain( Character &, int ) override {
+            debugmsg( "invalid use of detached item_location" );
+            return item_location();
+        }
+
+        int obtain_cost( const Character &, int ) const override {
+            debugmsg( "invalid use of detached item_location" );
+            return 0;
+        }
+
+        void remove_item() override {
+            // The detached item is a copy owned elsewhere; nothing to remove here.
+        }
+
+        void on_contents_changed() override {}
+
+        item *unpack( int ) const override {
+            return nullptr;
+        }
+
+        void serialize( JsonOut &js ) const override {
+            // A detached item can not survive a save/load cycle; the owner is
+            // expected to restore its own copy (see consume_activity_actor).
             js.start_object();
             js.member( "type", "null" );
             js.end_object();
@@ -1040,6 +1113,15 @@ item_location::item_location( const item_location &container, item *which )
 item_location::item_location( temp_crafting_inventory &inv, item *which )
     : ptr( std::make_shared<impl::item_in_crafting_inventory>( inv, which ) )
 {
+}
+
+item_location::item_location( item *which )
+{
+    if( which != nullptr ) {
+        ptr = std::make_shared<impl::item_detached>( which );
+    } else {
+        ptr = item_location().ptr;
+    }
 }
 
 bool item_location::operator==( const item_location &rhs ) const

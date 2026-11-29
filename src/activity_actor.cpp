@@ -6432,8 +6432,10 @@ void consume_activity_actor::start( player_activity &act, Character &guy )
 
     if( consume_location ) {
         will_eat( *consume_location );
+    } else if( !consume_item.is_null() ) {
+        will_eat( consume_item );
     } else {
-        debugmsg( "Item_location to be consumed should not be null." );
+        debugmsg( "Item/location to be consumed should not be null." );
         was_canceled = true;
     }
 
@@ -6449,6 +6451,8 @@ void consume_activity_actor::finish( player_activity &act, Character &who )
     act.interruptable = false;
 
     item_location consume_loc = consume_location;
+    // detached copy for items outside the world (infinite liquid sources)
+    item_location detached_loc( consume_item.is_null() ? nullptr : &consume_item );
 
     // food that changed hands, was claimed or serves no need is left uneaten
     if( !was_canceled && consume_loc && who.is_npc() && !who.as_npc()->may_eat_from( consume_loc ) ) {
@@ -6457,8 +6461,10 @@ void consume_activity_actor::finish( player_activity &act, Character &who )
     if( !was_canceled ) {
         if( consume_loc ) {
             who.consume( consume_loc, /*force=*/true );
+        } else if( detached_loc ) {
+            who.consume( detached_loc, /*force=*/true );
         } else {
-            debugmsg( "Item_location to be consumed should not be null." );
+            debugmsg( "Item/location to be consumed should not be null." );
         }
     }
 
@@ -6499,6 +6505,7 @@ void consume_activity_actor::serialize( JsonOut &jsout ) const
     jsout.start_object();
 
     jsout.member( "consume_location", consume_location );
+    jsout.member( "consume_item", consume_item );
     jsout.member( "canceled", was_canceled );
     jsout.member( "reprompt_consume_menu", reprompt_consume_menu );
 
@@ -6513,6 +6520,7 @@ std::unique_ptr<activity_actor> consume_activity_actor::deserialize( JsonValue &
     JsonObject data = jsin.get_object();
 
     data.read( "consume_location", actor.consume_location );
+    data.read( "consume_item", actor.consume_item );
     data.read( "canceled", actor.was_canceled );
     if( data.has_member( "reprompt_consume_menu" ) ) {
         data.read( "reprompt_consume_menu", actor.reprompt_consume_menu );

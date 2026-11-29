@@ -1975,6 +1975,9 @@ class consume_activity_actor : public activity_actor
 {
     private:
         item_location consume_location;
+        // owned copy for items outside the world (e.g. liquid from an infinite
+        // source like a water pump); consumed through a detached item_location
+        item consume_item;
         bool was_canceled = false;
         // whether to show the consume menu after this activity finishes
         bool reprompt_consume_menu = false;
@@ -1985,19 +1988,24 @@ class consume_activity_actor : public activity_actor
         bool can_resume_with_internal( const activity_actor &other, const Character & ) const override {
             const consume_activity_actor &c_actor = static_cast<const consume_activity_actor &>( other );
             return consume_location == c_actor.consume_location &&
-                   was_canceled == c_actor.was_canceled;
+                   was_canceled == c_actor.was_canceled &&
+                   consume_item.typeId() == c_actor.consume_item.typeId() &&
+                   consume_item.charges == c_actor.consume_item.charges;
         }
     public:
         explicit consume_activity_actor( const item_location &consume_location,
                                          bool reprompt_consume_menu = false ) :
             consume_location( consume_location ), reprompt_consume_menu( reprompt_consume_menu ) {}
 
+        explicit consume_activity_actor( const item &consume_item, bool reprompt_consume_menu = false ) :
+            consume_item( consume_item ), reprompt_consume_menu( reprompt_consume_menu ) {}
+
         const item_location &location() const {
             return consume_location;
         }
         // false once food is gone, taken or not found by a load
         bool has_food() const {
-            return consume_location.valid();
+            return consume_location || !consume_item.is_null();
         }
 
         const activity_id &get_type() const override {

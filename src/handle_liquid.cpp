@@ -623,12 +623,12 @@ bool perform_liquid_transfer( item &liquid, const tripoint_bub_ms *const source_
     };
 
     switch( target.dest_opt ) {
-        case LD_CONSUME: {
-            item_location liquid_loc = item_location::form_loc( nullptr, &get_map(), *source_pos, liquid );
-            player_character.assign_activity( consume_activity_actor( liquid_loc ) );
+        case LD_CONSUME:
+            // The liquid may be a temporary item (e.g. from an infinite source like a
+            // water pump), so the actor gets its own copy instead of an item_location.
+            player_character.assign_activity( consume_activity_actor( liquid ) );
             liquid.charges--;
             return true;
-        }
         case LD_ITEM: {
             return handle_item_target( player_character, liquid, target, create_activity, silent );
         }

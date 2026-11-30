@@ -1,7 +1,7 @@
 [
   {
     "type": "effect_on_condition",
-    "id": "EOC_SYLPH_TRACK_INDOORS",
+    "id": "EOC_DDOTD_REMOVE_PILE_ONE",
     "eoc_type": "EVENT",
     "required_event": "avatar_moves",
     "condition": { "u_has_trait": "SYLPH" },

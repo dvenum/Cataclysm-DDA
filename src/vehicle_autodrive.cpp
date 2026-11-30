@@ -338,6 +338,9 @@ struct auto_navigation_data {
     std::array<vehicle_profile, NUM_ORIENTATIONS> profiles;
     // known obstacles on the view map
     cata::mdarray<bool, point, NAV_VIEW_SIZE_X, NAV_VIEW_SIZE_Y> is_obstacle;
+    // surface quality penalty per point on the view map: 0 on flat paved surfaces,
+    // higher on unpaved or rough terrain (mirrors veh_drag_cost in pathfinding.cpp)
+    cata::mdarray<int, point, NAV_VIEW_SIZE_X, NAV_VIEW_SIZE_Y> drag_cost;
     // z-level of where the ground is per point on the view map
     // Almost always same as the OMT's z, but might differ per mapsquare if we are driving up or down ramps
     cata::mdarray<int, point, NAV_VIEW_SIZE_X, NAV_VIEW_SIZE_Y> ground_z;
@@ -844,6 +847,18 @@ void vehicle::autodrive_controller::compute_obstacles( map &here )
             const tripoint_abs_ms abs_map_pt( data.view_to_map.transform( point( dx, dy ), z ) );
             const tripoint_bub_ms p = here.get_bub( abs_map_pt );
             data.is_obstacle[dx][dy] = !check_drivable( here, p );
+            // Same surface penalty as veh_drag_cost in pathfinding.cpp: prefer
+            // staying on flat paved surfaces instead of cutting corners onto
+            // shoulders or fields, which would cost the vehicle speed.
+            int penalty = 0;
+            if( !data.is_flying && !data.is_obstacle[dx][dy] ) {
+                if( !here.has_flag_ter_or_furn( ter_furn_flag::TFLAG_FLAT, p ) ) {
+                    penalty = 4;
+                } else if( !here.has_flag_ter_or_furn( ter_furn_flag::TFLAG_ROAD, p ) ) {
+                    penalty = 3;
+                }
+            }
+            data.drag_cost[dx][dy] = penalty;
             data.ground_z[dx][dy] = z;
             enqueue_if_ramp( ramp_points, here, p );
         }
@@ -1059,6 +1074,7 @@ const
 {
     constexpr int move_cost = 10;
     constexpr int steering_cost = 1;
+    constexpr int surface_cost_factor = 10;
     const int sign = target_speed_tps > 0 ? 1 : -1;
     const int target_speed = target_speed_tps * VMIPH_PER_TPS;
     const int cur_omt = addr.x / OMT_SIZE;
@@ -1079,6 +1095,7 @@ const
         }
         bool ok = true;
         bool goal_found = false;
+        int surface_penalty = 0;
         for( int i = 0; i < num_tiles_to_move && ok; i++ ) {
             tdir.advance( sign );
             next_addr.x += tdir.dx();
@@ -1094,6 +1111,10 @@ const
             } else if( !goal_found && data.goal_zone.find( next_addr ) != data.goal_zone.end() ) {
                 goal_found = true;
             }
+            const point view_pt = data.nav_to_view.transform( next_addr.get_point() );
+            if( data.view_bounds.contains( view_pt ) ) {
+                surface_penalty += data.drag_cost[view_pt.x][view_pt.y];
+            }
         }
         if( !ok ) {
             continue;
@@ -1107,7 +1128,10 @@ const
         next_node.prev = addr;
         next_node.tileray_steps = num_tiles_to_move + ( !steer ? node.tileray_steps : 0 );
         // TODO: improve this
-        next_node.cost = node.cost + move_cost * num_tiles_to_move + ( steer ? steering_cost : 0 );
+        // surface_penalty is scaled up so that leaving the pavement for a few
+        // tiles costs more than the tiles saved by cutting the corner
+        next_node.cost = node.cost + move_cost * num_tiles_to_move +
+                         surface_cost_factor * surface_penalty + ( steer ? steering_cost : 0 );
         next_node.speed = next_speed;
         next_node.target_speed_tps = target_speed_tps;
         next_node.is_goal = goal_found;

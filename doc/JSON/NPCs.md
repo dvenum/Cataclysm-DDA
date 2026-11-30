@@ -1743,6 +1743,7 @@ _some functions support array arguments or kwargs, denoted with square brackets 
 | npc_goal_turns()    |  ✅   |  ❌   | u, n  | Return the turns since the NPC's current goal started; 0 when it has none, or isn't an NPC. Callable without a prefix for u. See [JSON goals](NPC_BEHAVIOR.md#reading-goals-from-eocs). <br/><br/>Example:<br/> `{ "math": [ "npc_goal_turns() > 100" ] }`|
 | npc_trust()    |  ✅   |  ✅   | u, n  | Return NPC trust toward opposite talker. <br/><br/>Example:<br/> `{ "math": [ "n_npc_trust() = 2" ] }`|
 | npc_value()    |  ✅   |  ✅   | u, n  | Return NPC value toward opposite talker. <br/><br/>Example:<br/> `{ "math": [ "n_npc_value() += 2" ] }`|
+| rot_timer()    |  ✅   |  ✅   | u, n  | Return or set rot timer of comestible <br/><br/>Example:<br/> `{ "math": [ "n_rot_timer() = 0" ] }`|
 | ugliness()    |  ✅   |  ❌   | u, n  | Return ugliness of character. <br/><br/>Example:<br/> `{ "math": [ "n_ugliness() > 0" ] }`|
 | weight()    |  ✅   |  ❌   | u, n  | Return creature, item or vehicle weight, in milligrams. For a vehicle it is the total mass, cargo and passengers included; `val('unloaded_weight')` leaves them out. <br/><br/>Example:<br/> `{ "math": [ "u_weight() < 1000000" ] }`|
 | volume()    |  ✅   |  ❌   | u, n  | Return creature or item volume, in mililiters. <br/><br/>Example:<br/> `{ "math": [ "u_volume() < 1000" ] }`|

@@ -7,6 +7,7 @@
 
 #include "ammo.h"
 #include "bodypart.h"
+#include "calendar.h"
 #include "cata_utility.h"
 #include "character.h"
 #include "coordinates.h"
@@ -258,6 +259,11 @@ void talker_item::set_degradation( int set )
     if( item *it = alive( me_it ) ) {
         it->set_degradation( set );
     }
+}
+
+void talker_item::set_rot( time_duration time )
+{
+    me_it->get_item()->set_rot( time );
 }
 
 void talker_item::die( map * )

@@ -1016,6 +1016,10 @@ void overmap::generate( const std::vector<const overmap *> &neighbor_overmaps,
     }
     if( settings->overmap_highway ) {
         finalize_highways( highway_paths );
+        // Keep the laid-out routes: they are the authoritative description of
+        // the highway network on this overmap (segments, bends, ramps,
+        // interchanges) and are serialized for later consumers.
+        this->highway_paths = highway_paths;
     }
     if( settings->forest_trail ) {
         place_forest_trailheads();

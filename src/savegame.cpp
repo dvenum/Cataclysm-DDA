@@ -640,6 +640,39 @@ void overmap::unserialize( const JsonObject &jsobj )
             }
         } else if( name == "highway_connections" ) {
             om_member.read( highway_connections );
+        } else if( name == "highway_paths" ) {
+            JsonArray paths_json = om_member;
+            for( JsonArray path_json : paths_json ) {
+                Highway_path path;
+                for( JsonObject node_json : path_json ) {
+                    intrahighway_node node( tripoint_om_omt::invalid,
+                                            om_direction::type::invalid,
+                                            overmap_special_id::NULL_ID() );
+                    for( JsonMember node_member : node_json ) {
+                        const std::string member_name = node_member.name();
+                        if( member_name == "p" ) {
+                            node_member.read( node.path_node.pos );
+                        } else if( member_name == "d" ) {
+                            int dir = -1;
+                            node_member.read( dir );
+                            node.path_node.dir = static_cast<om_direction::type>( dir );
+                        } else if( member_name == "s" ) {
+                            node_member.read( node.placed_special );
+                            node.placed_special = overmap_special_migration::migrate( node.placed_special );
+                        } else if( member_name == "seg" ) {
+                            node_member.read( node.is_segment );
+                        } else if( member_name == "ramp" ) {
+                            node_member.read( node.is_ramp );
+                        } else if( member_name == "ic" ) {
+                            node_member.read( node.is_interchange );
+                        } else if( member_name == "rd" ) {
+                            node_member.read( node.ramp_down );
+                        }
+                    }
+                    path.push_back( node );
+                }
+                highway_paths.push_back( std::move( path ) );
+            }
         } else if( name == "connections_out" ) {
             om_member.read( connections_out );
         } else if( name == "roads_out" ) {
@@ -1418,6 +1451,36 @@ void overmap::serialize( std::ostream &fout ) const
     fout << std::endl;
 
     json.member( "highway_connections", highway_connections );
+    fout << std::endl;
+
+    json.member( "highway_paths" );
+    json.start_array();
+    for( const Highway_path &path : highway_paths ) {
+        json.start_array();
+        for( const intrahighway_node &node : path ) {
+            json.start_object();
+            json.member( "p", node.path_node.pos );
+            json.member( "d", static_cast<int>( node.path_node.dir ) );
+            if( !node.placed_special.is_null() ) {
+                json.member( "s", node.placed_special );
+            }
+            if( !node.is_segment ) {
+                json.member( "seg", false );
+            }
+            if( node.is_ramp ) {
+                json.member( "ramp", true );
+            }
+            if( node.is_interchange ) {
+                json.member( "ic", true );
+            }
+            if( node.ramp_down ) {
+                json.member( "rd", true );
+            }
+            json.end_object();
+        }
+        json.end_array();
+    }
+    json.end_array();
     fout << std::endl;
 
     json.member( "connections_out", connections_out );

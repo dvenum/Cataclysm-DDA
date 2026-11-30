@@ -683,6 +683,11 @@ class overmap
             tripoint_om_omt::invalid, tripoint_om_omt::invalid
         };
 
+        // Directed routes the highway network was laid along during worldgen.
+        // Transient during generation, then serialized so systems like vehicle
+        // autopilot can route along the actual road network later.
+        std::vector<Highway_path> highway_paths;
+
         std::array<map_layer, OVERMAP_LAYERS> layer;
         std::unordered_map<tripoint_abs_omt, scent_trace> scents;
 

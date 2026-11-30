@@ -1260,6 +1260,30 @@ bool bodypart::has_bleeding_wound() const
     } );
 }
 
+std::optional<wound_severity> bodypart::get_bleeding_wound_severity() const
+{
+    if( !has_bleeding_wound() ) {
+        return std::nullopt;
+    } else {
+        wound_severity severity = wound_severity::MINOR;
+
+        for( const wound &wd : wounds ) {
+            if( wd.type->is_bleeding_wound() && wd.type->severity > severity ) {
+                severity = wd.type->severity;
+            }
+        }
+
+        return severity;
+    }
+}
+
+bool bodypart::has_fixable_wound() const
+{
+    return std::any_of( wounds.begin(), wounds.end(), []( const wound & wd ) {
+        return !wd.type->fixes.empty();
+    } );
+}
+
 wound *bodypart::get_wound( const wound_type_id wd_id )
 {
     // picks the first one; maybe not desired?
@@ -1467,6 +1491,37 @@ void bodypart::set_damage_disinfected( int set )
 void bodypart::set_encumbrance_data( const encumbrance_data &set )
 {
     encumb_data = set;
+}
+
+float bodypart::get_damage_resistance( const damage_unit &du ) const
+{
+    float ret = id->damage_resistance( du );
+
+    if( ret == 0.f ) {
+        return ret;
+    }
+
+    for( const wound &wd : wounds ) {
+        ret -= wd.get_armor_penalty( du.type );
+    }
+
+    return std::max( 0.f, ret );
+
+}
+
+float bodypart::get_damage_resistance( const damage_type_id &dt ) const
+{
+    float ret = id->damage_resistance( dt );
+
+    if( ret == 0.f ) {
+        return ret;
+    }
+
+    for( const wound &wd : wounds ) {
+        ret -= wd.get_armor_penalty( dt );
+    }
+
+    return std::max( 0.f, ret );
 }
 
 void bodypart::set_mut_drench( const std::pair<water_tolerance, int> &set )

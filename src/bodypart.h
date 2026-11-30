@@ -520,6 +520,9 @@ class bodypart
         bool has_wounds() const;
         bool has_wound( wound_type_id wd ) const;
         bool has_bleeding_wound() const;
+        // returns the highest severity of any bleeding wound on the limb, nullopt is no bleeding wounds
+        std::optional<wound_severity> get_bleeding_wound_severity() const;
+        bool has_fixable_wound() const;
         wound *get_wound( wound_type_id wd_id );
         void remove_wound( wound wd );
         // Removes the first wound of this type; false when there was none
@@ -562,6 +565,9 @@ class bodypart
         void set_frostbite_timer( int set );
 
         void set_encumbrance_data( const encumbrance_data &set );
+
+        float get_damage_resistance( const damage_unit &du ) const;
+        float get_damage_resistance( const damage_type_id &dt ) const;
 
         void set_mut_drench( const std::pair<water_tolerance, int> &set );
 

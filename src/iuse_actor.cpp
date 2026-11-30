@@ -4313,17 +4313,12 @@ bodypart_id heal_actor::use_healing_item( Character &healer, Character &patient,
             }
             if( patient.has_wounds( healed.id() ) ) {
                 const std::vector<wound> &wounds = patient.wounds_on( healed.id() );
-                if( !std::any_of( wounds.begin(), wounds.end(), [&healer]( const wound & wd ) {
+                // Wounds this item can't treat don't block its normal use (a bandage
+                // is still needed for hp regen); only offer wound treatment when
+                // the item can actually treat one of them.
+                if( std::any_of( wounds.begin(), wounds.end(), [&healer]( const wound & wd ) {
                 return wd.treatable_by( healer );
-                } ) ) {
-                    // TODO: this is a bit gross - fix when bites are treated in wounds menu
-                    if( ( disinfectant_power > 0 && patient.has_effect( effect_bite, healed ) ) ||
-                        query_yn( _( "You have wounds on this limb that won't be healed by this.  Continue?" ) ) ) {
-                        return healed;
-                    }
-                    return bodypart_str_id::NULL_ID().id();
-                }
-                if( query_yn( _( "A wound on this limb can be treated.  Do you want to do that instead?" ) ) ) {
+                } ) && query_yn( _( "A wound on this limb can be treated.  Do you want to do that instead?" ) ) ) {
                     healer.pick_wound_fix( healed );
                     return bodypart_str_id::NULL_ID().id();
 

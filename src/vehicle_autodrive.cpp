@@ -1493,6 +1493,25 @@ autodrive_result vehicle::do_autodrive( map &here, Character &driver )
         while( !omt_path.empty() && veh_omt.xy() == omt_path.back().xy() ) {
             omt_path.pop_back();
         }
+    } else {
+        // The vehicle ended up on an OMT that is not on the overmap path. This
+        // happens on diagonal ("slant") highway sections: the road crosses OMT
+        // corners, so the vehicle can slip into the orthogonal neighbor that
+        // the 4-connected overmap path did not choose. Without re-anchoring,
+        // the nav corridor (built around the stale path nodes) does not contain
+        // the vehicle and pathfinding fails. Re-anchor the path to the entry
+        // that is edge-adjacent to the vehicle and closest to the front of the
+        // path, so the least amount of progress is assumed lost. The adjacency
+        // requirement is needed because the nav corridor can only be oriented
+        // along a single axis.
+        for( std::vector<tripoint_abs_omt>::size_type i = omt_path.size(); i-- > 0; ) {
+            const point diff = ( omt_path[i] - veh_omt ).raw().xy();
+            if( std::abs( diff.x ) + std::abs( diff.y ) != 1 ) {
+                continue;
+            }
+            omt_path.resize( i + 1 );
+            break;
+        }
     }
     if( omt_path.empty() ) {
         stop_autodriving( false );

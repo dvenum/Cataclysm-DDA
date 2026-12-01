@@ -5528,7 +5528,11 @@ int basecamp::feed_workers( const std::vector<std::reference_wrapper <Character>
             debugmsg( "Character %s improperly tried to access food stores at camp %s, please report this error.",
                       worker.disp_name(), name );
         }
-        item_location food_item = worker.i_add( make_fake_food( share.total() ) );
+        // Never wield the meal: a worker with no free pack space would stow its
+        // weapon to hold it, dropping the weapon on the ground.  If it fits no
+        // pocket it is dropped at its feet and eaten there instead.
+        item_location food_item = worker.i_add( make_fake_food( share.total() ), true, nullptr,
+                                                 nullptr, true, false );
         // Handle allergies and other stuff
         bool query_player = !worker.is_npc();
         const ret_val<edible_rating> rating = worker.will_eat( *food_item, query_player );

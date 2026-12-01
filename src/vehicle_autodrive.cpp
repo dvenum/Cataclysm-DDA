@@ -428,7 +428,8 @@ class vehicle::autodrive_controller
         bool check_greedy_mode();
         scored_address compute_node_score( const node_address &addr, const navigation_node &node ) const;
         void compute_next_nodes( const node_address &addr, const navigation_node &node,
-                                 int target_speed_tps,
+                                 int target_speed_tps, const point &path_origin,
+                                 const point &path_goal,
                                  std::vector<std::pair<node_address, navigation_node>> &next_nodes ) const;
         std::optional<std::vector<navigation_step>> compute_path( int speed_tps ) const;
 };
@@ -1069,12 +1070,14 @@ scored_address vehicle::autodrive_controller::compute_node_score( const node_add
 
 void vehicle::autodrive_controller::compute_next_nodes( const node_address &addr,
         const navigation_node &node, int target_speed_tps,
+        const point &path_origin, const point &path_goal,
         std::vector<std::pair<node_address, navigation_node>> &next_nodes )
 const
 {
     constexpr int move_cost = 10;
     constexpr int steering_cost = 1;
     constexpr int surface_cost_factor = 10;
+    constexpr int lateral_cost_factor = 4;
     const int sign = target_speed_tps > 0 ? 1 : -1;
     const int target_speed = target_speed_tps * VMIPH_PER_TPS;
     const int cur_omt = addr.x / OMT_SIZE;
@@ -1132,6 +1135,16 @@ const
         // tiles costs more than the tiles saved by cutting the corner
         next_node.cost = node.cost + move_cost * num_tiles_to_move +
                          surface_cost_factor * surface_penalty + ( steer ? steering_cost : 0 );
+        // Penalize lateral deviation from the straight line between the start
+        // and the goal. Without this the A* happily plans wide S-curves that
+        // wander into the oncoming lane on divided highways.
+        {
+            const point rel = next_addr.get_point() - path_origin;
+            const point dir = path_goal - path_origin;
+            const int dir_len = std::max( 1, std::abs( dir.x ) + std::abs( dir.y ) );
+            const int lateral = std::abs( dir.x * rel.y - dir.y * rel.x ) / dir_len;
+            next_node.cost += lateral_cost_factor * lateral;
+        }
         next_node.speed = next_speed;
         next_node.target_speed_tps = target_speed_tps;
         next_node.is_goal = goal_found;
@@ -1179,7 +1192,8 @@ std::optional<std::vector<navigation_step>> vehicle::autodrive_controller::compu
             return ret;
         }
         next_nodes.clear();
-        compute_next_nodes( cur_addr, cur_node, speed_tps, next_nodes );
+        compute_next_nodes( cur_addr, cur_node, speed_tps, start.get_point(),
+                            data.goal_points.back(), next_nodes );
         for( const auto &next : next_nodes ) {
             const node_address &next_addr = next.first;
             const navigation_node &next_node = next.second;

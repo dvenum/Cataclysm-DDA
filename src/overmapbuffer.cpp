@@ -9,6 +9,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <queue>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -1139,6 +1140,764 @@ pf::simple_path<tripoint_abs_omt> overmapbuffer::get_travel_path(
             game::display_om_pathfinding_progress, std::nullopt, params.allow_diagonal,
             params.min_cost() );
     return path;
+}
+
+namespace {
+
+// Edge bitmask of an OMT: which cardinal borders have a road crossing them.
+// Bit values follow the N/E/S/W clockwise order used by om_direction.
+constexpr int ROAD_EDGE_N = 1;
+constexpr int ROAD_EDGE_E = 2;
+constexpr int ROAD_EDGE_S = 4;
+constexpr int ROAD_EDGE_W = 8;
+constexpr int ROAD_EDGES_ALL = ROAD_EDGE_N | ROAD_EDGE_E | ROAD_EDGE_S | ROAD_EDGE_W;
+// Returned when the overmap terrain carries no usable road layout: the
+// caller must not constrain routing through such OMTs.
+constexpr int ROAD_MASK_UNKNOWN = -1;
+
+int rotate_edge_mask( int mask, int steps )
+{
+    // om_direction rotates clockwise: N -> E -> S -> W -> N.  The bit
+    // position of each edge equals its direction index, so rotating the
+    // mask is a plain bit rotation.
+    steps = ( ( steps % 4 ) + 4 ) % 4;
+    int out = 0;
+    for( int i = 0; i < 4; i++ ) {
+        if( mask & ( 1 << i ) ) {
+            out |= 1 << ( ( i + steps ) % 4 );
+        }
+    }
+    return out;
+}
+
+// Edge masks of the 3x3 OMT cells of the "Highway Slant Minor" specials,
+// decoded from data/json/mapgen/highway/specials/hw_slant_minor.json and
+// verified against real save tile data: for each cell, which OMT borders
+// the physical road band actually reaches.  Cells marked 0 are the
+// roadless corners of the special -- the overmap types them as highway
+// terrain, but no road tile enters the OMT.
+// Layout A ("hw_slant_minor", clockwise): i in [0,2], j in [-2,0].
+constexpr int SLANT_CW[3][3] = {
+    { 0x00, 0x06, 0x07 },
+    { 0x0f, 0x0f, 0x0f },
+    { 0x0d, 0x0d, 0x00 }
+};
+// Layout B ("hw_slant_minor_cc", counterclockwise): i in [-1,1], j in [-2,0].
+constexpr int SLANT_CC[3][3] = {
+    { 0x07, 0x03, 0x00 },
+    { 0x0f, 0x0f, 0x0f },
+    { 0x00, 0x0d, 0x0d }
+};
+
+// Edge masks for the large highway interchange/bend specials, decoded from
+// their mapgen "rows" (data/json/mapgen/highway/specials/*.json) with the
+// same method verified against real save tiles for the slant specials: a
+// cell's OMT edge counts as road-bearing when pavement tiles (. or *) come
+// within 2 tiles of that border.  Cells absent from a special's om_terrain
+// footprint read as 0x00 but can never appear as overmap terrain ids.
+// Tables are indexed [j - j_min][i - i_min] in the id's canonical
+// coordinates; rotation is applied by the caller via oter.get_dir().
+struct highway_special_mask_table {
+    std::string_view prefix;
+    int i_min;
+    int j_min;
+    int width;
+    int height;
+    const int *masks;
+};
+
+// hw_bend: i in [0,4], j in [0,4]
+constexpr int HW_BEND_MASKS[] = {
+    0x00, 0x00, 0x06, 0x0e, 0x0e,
+    0x00, 0x06, 0x0f, 0x0f, 0x0b,
+    0x06, 0x0f, 0x0f, 0x09, 0x00,
+    0x07, 0x0f, 0x09, 0x00, 0x00,
+    0x07, 0x0d, 0x00, 0x00, 0x00,
+};
+// hw_trumpet: i in [-3,7], j in [-3,4]
+constexpr int HW_TRUMPET_MASKS[] = {
+    0x00, 0x00, 0x00, 0x00, 0x0e, 0x0f, 0x0f, 0x0c, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x07, 0x0f, 0x09, 0x03, 0x0f, 0x0c, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x07, 0x0d, 0x00, 0x06, 0x0f, 0x0f, 0x0c, 0x00,
+    0x00, 0x00, 0x00, 0x07, 0x0d, 0x00, 0x00, 0x0f, 0x0f, 0x0f, 0x0e,
+    0x0b, 0x0f, 0x0f, 0x07, 0x0d, 0x0f, 0x0f, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x03, 0x0f, 0x0f, 0x0f, 0x0f, 0x09, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x03, 0x0f, 0x0f, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x07, 0x0d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+// hw_trumpet_bridge: i in [0,1], j in [0,1]
+constexpr int HW_TRUMPET_BRIDGE_MASKS[] = {
+    0x07, 0x0d,
+    0x03, 0x09,
+};
+// hw_clover_leaf: i in [-5,6], j in [-5,6]
+constexpr int HW_CLOVER_LEAF_MASKS[] = {
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x06, 0x0e, 0x0f, 0x0f, 0x0f, 0x0f, 0x0e, 0x0c, 0x00, 0x00,
+    0x00, 0x06, 0x0f, 0x0f, 0x0e, 0x0f, 0x0f, 0x0e, 0x0f, 0x0f, 0x0c, 0x00,
+    0x00, 0x07, 0x0f, 0x00, 0x03, 0x0f, 0x0f, 0x09, 0x00, 0x0f, 0x0d, 0x00,
+    0x00, 0x0f, 0x07, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x06, 0x0d, 0x0f, 0x00,
+    0x00, 0x0f, 0x0f, 0x0f, 0x0d, 0x00, 0x00, 0x07, 0x00, 0x0f, 0x0f, 0x0f,
+    0x0f, 0x0f, 0x0f, 0x0f, 0x0d, 0x00, 0x00, 0x07, 0x00, 0x0f, 0x0f, 0x00,
+    0x00, 0x0f, 0x07, 0x09, 0x00, 0x00, 0x00, 0x00, 0x03, 0x0d, 0x0f, 0x00,
+    0x00, 0x07, 0x0f, 0x00, 0x06, 0x00, 0x00, 0x0c, 0x00, 0x0f, 0x0d, 0x00,
+    0x00, 0x03, 0x0f, 0x0f, 0x0b, 0x0f, 0x0f, 0x0b, 0x0f, 0x0f, 0x09, 0x00,
+    0x00, 0x00, 0x03, 0x0b, 0x0f, 0x0f, 0x0f, 0x0f, 0x0b, 0x09, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+// hw_clover_leaf_bridge: i in [-1,2], j in [0,1]
+constexpr int HW_CLOVER_LEAF_BRIDGE_MASKS[] = {
+    0x07, 0x0f, 0x00, 0x0d,
+    0x07, 0x0f, 0x00, 0x0d,
+};
+// hw_diamond_interchange: i in [-2,3], j in [-2,0]
+constexpr int HW_DIAMOND_INTERCHANGE_MASKS[] = {
+    0x00, 0x07, 0x0f, 0x0f, 0x0d, 0x00,
+    0x06, 0x0d, 0x00, 0x00, 0x07, 0x0c,
+    0x0f, 0x0f, 0x00, 0x00, 0x0f, 0x0f,
+};
+// hw_rest_area_parking: i in [-2,-1], j in [-2,3]
+constexpr int HW_REST_AREA_PARKING_MASKS[] = {
+    0x00, 0x07,
+    0x06, 0x0f,
+    0x07, 0x0f,
+    0x00, 0x00,
+    0x03, 0x0f,
+    0x00, 0x07,
+};
+
+constexpr highway_special_mask_table HIGHWAY_SPECIAL_MASK_TABLES[] = {
+    { "hw_bend_", 0, 0, 5, 5, HW_BEND_MASKS },
+    { "hw_trumpet_bridge_", 0, 0, 2, 2, HW_TRUMPET_BRIDGE_MASKS },
+    { "hw_trumpet_", -3, -3, 11, 8, HW_TRUMPET_MASKS },
+    { "hw_clover_leaf_bridge_", -1, 0, 4, 2, HW_CLOVER_LEAF_BRIDGE_MASKS },
+    { "hw_clover_leaf_", -5, -5, 12, 12, HW_CLOVER_LEAF_MASKS },
+    { "hw_diamond_interchange_", -2, -2, 6, 3, HW_DIAMOND_INTERCHANGE_MASKS },
+    { "hw_rest_area_parking_", -2, -2, 2, 6, HW_REST_AREA_PARKING_MASKS },
+};
+
+
+// ---------------------------------------------------------------------------
+// Road "ports": per-edge crossing bitmasks decoded from the same mapgen rows
+// as the edge masks above.  Bit t of edges[k] is set when drivable pavement
+// reaches within 3 tiles of that OMT border at offset t along the edge
+// (t runs west->east on N/S edges, north->south on E/W edges).  Edge order is
+// N, E, S, W -- indices 0..3, matching the bit positions of ROAD_EDGE_*.
+// Unlike the edge masks these carry sub-OMT resolution: they say *where*
+// along an edge the road crosses, which the autopilot uses to aim its goal
+// zone at exact crossing coordinates instead of scanning tiles heuristically.
+// Decoding method identical to the masks and verified bit-for-bit against
+// real save tiles (see Audit/plans/autopilot-reliability-analysis.md).
+
+bool parse_slant_cell( const std::string &id, const std::string &prefix,
+                       int &i, int &j );
+
+using edge_port_masks = std::array<uint32_t, 4>;
+
+// SLANT_CW_PORTS: prefix=hw_slant_minor_ i[0,2] j[-2,0] cells=9
+constexpr std::array<uint32_t, 4> SLANT_CW_PORTS[] = {
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x007fff00u, 0x00ffffffu, 0x00fcfffeu, 0x00fc0000u}, {0x0000fffeu, 0x00000000u, 0x000001ffu, 0x00ffffffu},
+    {0x00000000u, 0x00fffff8u, 0x00fe0000u, 0x00000000u}, {0x00fe7fffu, 0x00ffffffu, 0x00fffcffu, 0x00ffffffu}, {0x000000ffu, 0x00000000u, 0x00000001u, 0x00ffffffu},
+    {0x00ff0000u, 0x00ffffffu, 0x00fffe00u, 0x00000000u}, {0x00fffe7fu, 0x000001ffu, 0x0001fffcu, 0x00ffffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+};
+
+// SLANT_CC_PORTS: prefix=hw_slant_minor_cc_ i[-1,1] j[-2,0] cells=9
+constexpr std::array<uint32_t, 4> SLANT_CC_PORTS[] = {
+    {0x00fffe00u, 0x00ffffffu, 0x00ff0000u, 0x00000000u}, {0x0001fffcu, 0x00ff8000u, 0x00fffe7fu, 0x00ffffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00fe0000u, 0x001fffffu, 0x00000000u, 0x00000000u}, {0x00fffcffu, 0x00ffffffu, 0x00fe7fffu, 0x00ffffffu}, {0x00000001u, 0x00000000u, 0x000000ffu, 0x00ffffffu},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00fcfffeu, 0x00ffffffu, 0x007fff00u, 0x0000003fu}, {0x000001ffu, 0x00000000u, 0x0000fffeu, 0x00ffffffu},
+};
+
+// HW_BEND_PORTS: prefix=hw_bend_ i[0,4] j[0,4] cells=16
+constexpr std::array<uint32_t, 4> HW_BEND_PORTS[] = {
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00f80000u, 0x00ff8000u, 0x00000000u}, {0x00000000u, 0x00fff800u, 0x00ffffffu, 0x00fc0000u}, {0x00000000u, 0x007fff00u, 0x00ffffffu, 0x00fffc00u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00fff800u, 0x00fff800u, 0x00000000u}, {0x00fffc00u, 0x00ffdfffu, 0x00ffffffu, 0x00ffff00u}, {0x00ffffffu, 0x000ffff7u, 0x0003ffffu, 0x00fff7ffu}, {0x00ffffffu, 0x0000fffeu, 0x00000000u, 0x0007fffbu},
+    {0x00000000u, 0x00ff8000u, 0x00f80000u, 0x00000000u}, {0x00ffff00u, 0x00ffffffu, 0x00ffdfffu, 0x00fffc00u}, {0x00ffffffu, 0x000003ffu, 0x000003ffu, 0x00ffffffu}, {0x00000fffu, 0x00000000u, 0x00000000u, 0x0000007fu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00fc0000u, 0x00ffffffu, 0x00fff800u, 0x00000000u}, {0x00fff7ffu, 0x0003ffffu, 0x000ffff7u, 0x00ffffffu}, {0x0000007fu, 0x00000000u, 0x00000000u, 0x00000fffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00fffc00u, 0x00ffffffu, 0x007fff00u, 0x00000000u}, {0x0007fffbu, 0x00000000u, 0x0000fffeu, 0x00ffffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+};
+
+// HW_TRUMPET_PORTS: prefix=hw_trumpet_ i[-3,7] j[-3,4] cells=41
+constexpr std::array<uint32_t, 4> HW_TRUMPET_PORTS[] = {
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00ffffe0u, 0x00ffffffu, 0x00f00000u}, {0x00ffffc0u, 0x0007fbfeu, 0x000000ffu, 0x00ffbff0u}, {0x000001ffu, 0x00ffff80u, 0x00ffff80u, 0x000ffffeu}, {0x00000000u, 0x00000000u, 0x00007fffu, 0x00fffe00u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00c00000u, 0x00ffffffu, 0x00ff0000u, 0x00000000u}, {0x00ffffffu, 0x0000000fu, 0x000003ffu, 0x00ffffffu}, {0x00000003u, 0x00000000u, 0x00000000u, 0x00000001u}, {0x00ffe000u, 0x000003ffu, 0x00000000u, 0x00000000u}, {0x0001ffffu, 0x00ffff00u, 0x00f83fe0u, 0x00007fffu}, {0x00000000u, 0x00000000u, 0x000003ffu, 0x00fff000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00ff0000u, 0x00ffffffu, 0x007f0000u, 0x00000000u}, {0x000003feu, 0x00000000u, 0x000000feu, 0x00ffffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00c00000u, 0x00c00000u, 0x00000000u}, {0x00c03fe0u, 0x00000007u, 0x000003ffu, 0x00fc0000u}, {0x00001fffu, 0x00fff800u, 0x00ffc000u, 0x0000007fu}, {0x00000000u, 0x00000000u, 0x00007fffu, 0x00ffc000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x007f0000u, 0x00ffffffu, 0x007f0000u, 0x00000000u}, {0x000000feu, 0x00000000u, 0x000000feu, 0x00ffffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x000001ffu, 0x007fff00u, 0x00ffffffu, 0x007fffffu}, {0x00ff0000u, 0x007fffffu, 0x00ffffffu, 0x007fff00u}, {0x001fffffu, 0x007ffff8u, 0x00ffffffu, 0x007fffffu}, {0x00000000u, 0x007fff00u, 0x00ffffffu, 0x007ffff0u},
+    {0x00ffffffu, 0x000ffffeu, 0x00000000u, 0x0000fffeu}, {0x00ffffffu, 0x00fffffeu, 0x00fffffcu, 0x003ffffeu}, {0x00ffffffu, 0x0000fffeu, 0x0000007fu, 0x00fffffeu}, {0x007f0000u, 0x00ffffffu, 0x007f0000u, 0x00000000u}, {0x000000feu, 0x00000000u, 0x000000feu, 0x00ffffffu}, {0x00ffffffu, 0x00e0fffeu, 0x00fc0000u, 0x0000fffeu}, {0x00ffffffu, 0x00fffffeu, 0x00ffffffu, 0x00f0fffeu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00fffc00u, 0x0000007fu, 0x00000000u, 0x00000000u}, {0x000003ffu, 0x00ffc000u, 0x00ff8000u, 0x000001ffu}, {0x007f0000u, 0x00ffffffu, 0x007f0007u, 0x00fc0000u}, {0x000000feu, 0x00fc0000u, 0x00e000feu, 0x00ffffffu}, {0x00ffc000u, 0x000001ffu, 0x000001ffu, 0x00ffc000u}, {0x00003fffu, 0x00000000u, 0x00000000u, 0x0000007fu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00fe0000u, 0x00003fffu, 0x00000000u, 0x00000000u}, {0x007f001fu, 0x00ffffffu, 0x007ffffcu, 0x003fffffu}, {0x00f800feu, 0x003fffffu, 0x003ffffeu, 0x00ffffffu}, {0x0000007fu, 0x00000000u, 0x00000000u, 0x00003fffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x007ffff0u, 0x00ffffffu, 0x007fff00u, 0x00000000u}, {0x000ffffeu, 0x00000000u, 0x0000fffeu, 0x00ffffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+};
+
+// HW_TRUMPET_BRIDGE_PORTS: prefix=hw_trumpet_bridge_ i[0,1] j[0,1] cells=4
+constexpr std::array<uint32_t, 4> HW_TRUMPET_BRIDGE_PORTS[] = {
+    {0x00fffff8u, 0x007fffffu, 0x00fffff8u, 0x00000000u}, {0x001fffffu, 0x00000000u, 0x001fffffu, 0x007fffffu},
+    {0x00fffff8u, 0x0000fffeu, 0x00000000u, 0x00000000u}, {0x001fffffu, 0x00000000u, 0x00000000u, 0x0000fffeu},
+};
+
+// HW_CLOVER_LEAF_PORTS: prefix=hw_clover_leaf_ i[-5,6] j[-5,6] cells=84
+constexpr std::array<uint32_t, 4> HW_CLOVER_LEAF_PORTS[] = {
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x007fff00u, 0x00ffffffu, 0x007fffffu, 0x00f80000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00fe0000u, 0x00fffe00u, 0x00000000u}, {0x00000000u, 0x00ffe000u, 0x00ffffffu, 0x00fe0000u}, {0x00f00000u, 0x00003fffu, 0x000001ffu, 0x00ffe000u}, {0x007fffffu, 0x00ffffffu, 0x007fff00u, 0x00000fffu}, {0x00fffffeu, 0x000007ffu, 0x0000fffeu, 0x00ffffffu}, {0x0000000fu, 0x00ffe000u, 0x00ff8000u, 0x00003fffu}, {0x00000000u, 0x00fe0000u, 0x00ffffffu, 0x00ffe000u}, {0x00000000u, 0x00000000u, 0x00007fffu, 0x00fe0000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00ffff00u, 0x00fe0000u, 0x00000000u}, {0x00fffff0u, 0x00fffeffu, 0x00ffff7fu, 0x00fffff0u}, {0x00ffffffu, 0x00001ffcu, 0x0000000fu, 0x007fffbfu}, {0x000001ffu, 0x00fff800u, 0x00fc0000u, 0x00001ffcu}, {0x007fff00u, 0x00ffffffu, 0x007fffffu, 0x00ffc000u}, {0x0000fffeu, 0x00ffc000u, 0x00fffffeu, 0x00ffffffu}, {0x00ff8000u, 0x00001ffcu, 0x0000003fu, 0x00fff800u}, {0x00ffffffu, 0x007fffbfu, 0x00f00000u, 0x00001ffcu}, {0x000fffffu, 0x00fffff0u, 0x00feffffu, 0x00fffeffu}, {0x00000000u, 0x00000000u, 0x0000007fu, 0x00ffff00u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00fe0000u, 0x00ffffffu, 0x00ffe000u, 0x00000000u}, {0x007fffbfu, 0x00000007u, 0x00001ffcu, 0x00ffffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00f00000u, 0x000007ffu, 0x00000000u, 0x00000000u}, {0x007fffffu, 0x00ffffffu, 0x007fffffu, 0x00ffffffu}, {0x00fffffeu, 0x00ffffffu, 0x00fffffeu, 0x00ffffffu}, {0x0000000fu, 0x00000000u, 0x00000000u, 0x000007ffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00fdfffeu, 0x00ffffffu, 0x003ff800u, 0x00000007u}, {0x0000007fu, 0x00000000u, 0x000007ffu, 0x00ffffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00ffe000u, 0x000001ffu, 0x00003fffu, 0x00f00000u}, {0x00001ffcu, 0x00fc0000u, 0x00fff800u, 0x000001ffu}, {0x00000000u, 0x00000000u, 0x000007ffu, 0x00f00000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00f00000u, 0x00ffe000u, 0x00000000u}, {0x003ff800u, 0x000001ffu, 0x00001fffu, 0x00fc0000u}, {0x000007ffu, 0x00f00000u, 0x00fffc00u, 0x000001ffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x000007ffu, 0x007fff00u, 0x00ffffffu, 0x007fffffu}, {0x00ffc000u, 0x007fffffu, 0x00ffffffu, 0x007fff00u}, {0x00ffffffu, 0x007fffffu, 0x00ffffffu, 0x007fffffu}, {0x0001ffffu, 0x00000000u, 0x0001ffffu, 0x007fffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00ffff80u, 0x007fffffu, 0x00ffff80u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x000003ffu, 0x007fff00u, 0x00ffffffu, 0x007fffffu}, {0x00fff000u, 0x007fffffu, 0x00ffffffu, 0x007fff00u}, {0x0000001fu, 0x007fff00u, 0x00ffffffu, 0x007fffffu},
+    {0x00ffffffu, 0x00fffffeu, 0x00f80000u, 0x0000fffeu}, {0x00ffffffu, 0x0000fffeu, 0x00000fffu, 0x00fffffeu}, {0x00ffffffu, 0x00fffffeu, 0x00ffc000u, 0x0000fffeu}, {0x00ffffffu, 0x00fffffeu, 0x00ffffffu, 0x00fffffeu}, {0x0001ffffu, 0x00000000u, 0x0001ffffu, 0x00fffffeu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00ffff80u, 0x00fffffeu, 0x00ffff80u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00ffffffu, 0x0000fffeu, 0x000003ffu, 0x00fffffeu}, {0x00ffffffu, 0x00fffffeu, 0x00ffe000u, 0x0000fffeu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00003fffu, 0x00ff8000u, 0x00ffe000u, 0x0000000fu}, {0x00fff800u, 0x0000003fu, 0x00001ffcu, 0x00ff8000u}, {0x000007ffu, 0x00000000u, 0x00000000u, 0x0000000fu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00ffe000u, 0x0000000fu, 0x00000000u, 0x00000000u}, {0x00001fffu, 0x00ff8000u, 0x003ff800u, 0x0000003fu}, {0x00fffc00u, 0x0000000fu, 0x000007ffu, 0x00ff8000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00ffe000u, 0x00ffffffu, 0x00fe0000u, 0x00000000u}, {0x00001ffcu, 0x00e00000u, 0x007fffbfu, 0x00ffffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00ffe000u, 0x00f00000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x0000000fu, 0x00ffe000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x003ff800u, 0x00ffffffu, 0x00fdfffeu, 0x00e00000u}, {0x000007ffu, 0x00000000u, 0x0000007fu, 0x00ffffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00fe0000u, 0x0000ffffu, 0x00000000u, 0x00000000u}, {0x00ffff7fu, 0x00ff7fffu, 0x00fffff0u, 0x000fffffu}, {0x0000000fu, 0x003ff800u, 0x00ffffffu, 0x00fdfffeu}, {0x00fc0000u, 0x00001fffu, 0x000001ffu, 0x003ff800u}, {0x007fffffu, 0x00ffffffu, 0x007fff00u, 0x000003ffu}, {0x00fffffeu, 0x000003ffu, 0x0000fffeu, 0x00ffffffu}, {0x0000003fu, 0x003ff800u, 0x00ff8000u, 0x00001fffu}, {0x00f00000u, 0x00fdfffeu, 0x00ffffffu, 0x003ff800u}, {0x00feffffu, 0x000fffffu, 0x000fffffu, 0x00ff7fffu}, {0x0000007fu, 0x00000000u, 0x00000000u, 0x0000ffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00fffe00u, 0x0000007fu, 0x00000000u, 0x00000000u}, {0x00ffffffu, 0x000007ffu, 0x00000000u, 0x0000007fu}, {0x000001ffu, 0x00fffc00u, 0x00f00000u, 0x000007ffu}, {0x007fff00u, 0x00ffffffu, 0x007fffffu, 0x00ffe000u}, {0x0000fffeu, 0x00fff000u, 0x00fffffeu, 0x00ffffffu}, {0x00ff8000u, 0x000007ffu, 0x0000000fu, 0x00fffc00u}, {0x00ffffffu, 0x0000007fu, 0x00000000u, 0x000007ffu}, {0x00007fffu, 0x00000000u, 0x00000000u, 0x0000007fu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00fffffeu, 0x0000001fu, 0x0000fffeu, 0x00ffffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+};
+
+// HW_CLOVER_LEAF_BRIDGE_PORTS: prefix=hw_clover_leaf_bridge_ i[-1,2] j[0,1] cells=6
+constexpr std::array<uint32_t, 4> HW_CLOVER_LEAF_BRIDGE_PORTS[] = {
+    {0x00f00000u, 0x007fffffu, 0x00f00000u, 0x00000000u}, {0x00ffffffu, 0x007fffffu, 0x00ffffffu, 0x007fffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x0000000fu, 0x00000000u, 0x0000000fu, 0x007fffffu},
+    {0x00f00000u, 0x00fffffeu, 0x00f00000u, 0x00000000u}, {0x00ffffffu, 0x00fffffeu, 0x00ffffffu, 0x00fffffeu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x0000000fu, 0x00000000u, 0x0000000fu, 0x00fffffeu},
+};
+
+// HW_DIAMOND_INTERCHANGE_PORTS: prefix=hw_diamond_interchange_ i[-2,3] j[-2,0] cells=12
+constexpr std::array<uint32_t, 4> HW_DIAMOND_INTERCHANGE_PORTS[] = {
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00e00000u, 0x003fffffu, 0x003ffe00u, 0x00000000u}, {0x007fffffu, 0x00ffffffu, 0x007fff00u, 0x00001fffu}, {0x00fffffeu, 0x00001fffu, 0x0000fffeu, 0x00ffffffu}, {0x00000007u, 0x00000000u, 0x00007ffcu, 0x003fffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00000000u, 0x00fff000u, 0x00ffff00u, 0x00000000u}, {0x001fff80u, 0x00000000u, 0x001fe01fu, 0x00fffe00u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x0001fff8u, 0x00fffe00u, 0x00f807f8u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x0000ffffu, 0x00fff000u},
+    {0x00fffff8u, 0x00ffffffu, 0x00fffff8u, 0x001ffff8u}, {0x001fe003u, 0x000ffff0u, 0x001fe003u, 0x00ffffffu}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00c007f8u, 0x00ffffffu, 0x00c007f8u, 0x000ffff0u}, {0x001fffffu, 0x001ffff8u, 0x001fffffu, 0x00ffffffu},
+};
+
+// HW_REST_AREA_PARKING_PORTS: prefix=hw_rest_area_parking_ i[-2,-1] j[-2,3] cells=8
+constexpr std::array<uint32_t, 4> HW_REST_AREA_PARKING_PORTS[] = {
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00e00000u, 0x00ffffffu, 0x00fffe00u, 0x00000000u},
+    {0x00000000u, 0x00fff000u, 0x00fff800u, 0x00000000u}, {0x00ffff80u, 0x00ffffffu, 0x00fffe0fu, 0x00fffe00u},
+    {0x00fffc00u, 0x00ffffffu, 0x00fffc00u, 0x00000000u}, {0x00fffe01u, 0x00ffffffu, 0x00fffe01u, 0x00ffffffu},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u},
+    {0x00fff800u, 0x00000fffu, 0x00000000u, 0x00000000u}, {0x00fffe0fu, 0x00ffffffu, 0x00ffff80u, 0x00007fffu},
+    {0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u}, {0x00fffe00u, 0x00ffffffu, 0x00e00000u, 0x00000000u},
+};
+
+
+// Straight (non-special) highway segments: single-cell layouts decoded from
+// data/json/mapgen/highway/highway.json rows and nested chunks.
+constexpr edge_port_masks HW_ROAD_PORTS = { 0x007fff00u, 0x00ffffffu, 0x007fff00u, 0x00000000u };
+constexpr edge_port_masks HW_THREE_LANE_PORTS = { 0x007fffffu, 0x00ffffffu, 0x007fffffu, 0x00ffffffu };
+constexpr edge_port_masks HW_THREE_LANE_MERGE_W_PORTS = { 0x007fffe0u, 0x00ffffffu, 0x007fffffu, 0x00fffe00u };
+constexpr edge_port_masks HW_THREE_LANE_MERGE_E_PORTS = { 0x0007fffeu, 0x00fffe00u, 0x00fffffeu, 0x00ffffffu };
+constexpr edge_port_masks HW_RAMP_UP_0_PORTS = { 0x00000000u, 0x00ffe000u, 0x007fff00u, 0x00000000u };
+constexpr edge_port_masks HW_RAMP_UP_1_PORTS = { 0x00000000u, 0x00000000u, 0x0000fffeu, 0x00ffe000u };
+constexpr edge_port_masks HW_RAMP_DOWN_0_PORTS = { 0x007fff00u, 0x000003ffu, 0x00000000u, 0x00000000u };
+constexpr edge_port_masks HW_RAMP_DOWN_1_PORTS = { 0x0000fffeu, 0x00000000u, 0x00000000u, 0x000003ffu };
+constexpr edge_port_masks HW_FB_CROSSROAD_PORTS = { 0x00000000u, 0x00ffff00u, 0x00ffff00u, 0x00000000u };
+constexpr edge_port_masks HW_MERGE_TO_ROAD_W_PORTS = { 0x000ffff0u, 0x00ffe000u, 0x007fff00u, 0x00000000u };
+constexpr edge_port_masks HW_MERGE_TO_ROAD_E_PORTS = { 0x000ffff0u, 0x00000000u, 0x0000fffeu, 0x00ffe000u };
+
+struct highway_special_port_table {
+    std::string_view prefix;
+    int i_min;
+    int j_min;
+    int width;
+    int height;
+    const edge_port_masks *ports;
+};
+
+constexpr highway_special_port_table HIGHWAY_SPECIAL_PORT_TABLES[] = {
+    { "hw_bend_", 0, 0, 5, 5, HW_BEND_PORTS },
+    { "hw_trumpet_bridge_", 0, 0, 2, 2, HW_TRUMPET_BRIDGE_PORTS },
+    { "hw_trumpet_", -3, -3, 11, 8, HW_TRUMPET_PORTS },
+    { "hw_clover_leaf_bridge_", -1, 0, 4, 2, HW_CLOVER_LEAF_BRIDGE_PORTS },
+    { "hw_clover_leaf_", -5, -5, 12, 12, HW_CLOVER_LEAF_PORTS },
+    { "hw_diamond_interchange_", -2, -2, 6, 3, HW_DIAMOND_INTERCHANGE_PORTS },
+    { "hw_rest_area_parking_", -2, -2, 2, 6, HW_REST_AREA_PARKING_PORTS },
+};
+
+// Reverses the low 24 bits of a port mask (offset t -> 23 - t).
+uint32_t reverse_port_positions( uint32_t m )
+{
+    m = ( ( m >> 1 ) & 0x55555555u ) | ( ( m & 0x55555555u ) << 1 );
+    m = ( ( m >> 2 ) & 0x33333333u ) | ( ( m & 0x33333333u ) << 2 );
+    m = ( ( m >> 4 ) & 0x0F0F0F0Fu ) | ( ( m & 0x0F0F0F0Fu ) << 4 );
+    m = ( ( m >> 8 ) & 0x00FF00FFu ) | ( ( m & 0x00FF00FFu ) << 8 );
+    m = ( m >> 16 ) | ( m << 16 );
+    return m >> 8;
+}
+
+// Rotates port masks for oter.get_dir(), mirroring rotate_edge_mask: each
+// clockwise step moves edge i to i+1 (N->E->S->W->N); masks leaving the
+// vertical edges E and W additionally reverse their offset order.
+edge_port_masks rotate_edge_ports( edge_port_masks p, int steps )
+{
+    steps = ( ( steps % 4 ) + 4 ) % 4;
+    for( int s = 0; s < steps; s++ ) {
+        edge_port_masks n{};
+        n[1] = p[0];
+        n[2] = reverse_port_positions( p[1] );
+        n[3] = p[2];
+        n[0] = reverse_port_positions( p[3] );
+        p = n;
+    }
+    return p;
+}
+
+// Canonical (unrotated) port masks for a cell of a large highway special, or
+// nullptr when the id is not a known special cell.
+const edge_port_masks *special_cell_edge_ports( const std::string &id )
+{
+    for( const highway_special_port_table &table : HIGHWAY_SPECIAL_PORT_TABLES ) {
+        if( id.compare( 0, table.prefix.size(), table.prefix ) != 0 ) {
+            continue;
+        }
+        int i = 0;
+        int j = 0;
+        const std::string prefix( table.prefix );
+        // "hw_slant_minor_" also prefixes "hw_slant_minor_cc_": the port
+        // tables are indexed by the numeric suffix, so a cc id parses fine
+        // but falls outside the cw table's i range and is skipped there.
+        if( !parse_slant_cell( id, prefix, i, j ) ) {
+            continue;
+        }
+        if( i < table.i_min || i >= table.i_min + table.width ||
+            j < table.j_min || j >= table.j_min + table.height ) {
+            return nullptr;
+        }
+        return &table.ports[( j - table.j_min ) * table.width + ( i - table.i_min )];
+    }
+    return nullptr;
+}
+
+// Canonical port masks for the straight (non-special) highway segments, or
+// nullptr.  hw_road_bridge/hw_supports/hw_reserved are deliberately absent:
+// their layouts involve z-level ramps and pillars the 2D model cannot express.
+const edge_port_masks *straight_highway_edge_ports( const std::string &id )
+{
+    if( id == "hw_road" || id == "hw_road_empty" ) {
+        return &HW_ROAD_PORTS;
+    }
+    if( id == "hw_three_lane" ) {
+        return &HW_THREE_LANE_PORTS;
+    }
+    if( id == "hw_three_lane_merge_w" ) {
+        return &HW_THREE_LANE_MERGE_W_PORTS;
+    }
+    if( id == "hw_three_lane_merge_e" ) {
+        return &HW_THREE_LANE_MERGE_E_PORTS;
+    }
+    if( id == "highway_ramp_up_0" ) {
+        return &HW_RAMP_UP_0_PORTS;
+    }
+    if( id == "highway_ramp_up_1" ) {
+        return &HW_RAMP_UP_1_PORTS;
+    }
+    if( id == "highway_ramp_down_0" ) {
+        return &HW_RAMP_DOWN_0_PORTS;
+    }
+    if( id == "highway_ramp_down_1" ) {
+        return &HW_RAMP_DOWN_1_PORTS;
+    }
+    if( id == "hw_fb_crossroad" ) {
+        return &HW_FB_CROSSROAD_PORTS;
+    }
+    if( id == "hw_merge_to_road_w" ) {
+        return &HW_MERGE_TO_ROAD_W_PORTS;
+    }
+    if( id == "hw_merge_to_road_e" ) {
+        return &HW_MERGE_TO_ROAD_E_PORTS;
+    }
+    return nullptr;
+}
+
+// Per-edge port masks (rotation applied) for the given overmap terrain, or
+// false when the terrain has no known road layout.
+bool road_edge_ports_for_oter( const oter_t &oter, edge_port_masks &out )
+{
+    const std::string id = oter.id_no_dir_or_connections;
+    const edge_port_masks *canonical = nullptr;
+
+    int i = 0;
+    int j = 0;
+    if( parse_slant_cell( id, "hw_slant_minor_cc_", i, j ) ) {
+        if( i >= -1 && i <= 1 && j >= -2 && j <= 0 ) {
+            canonical = &SLANT_CC_PORTS[( j + 2 ) * 3 + ( i + 1 )];
+        }
+    } else if( parse_slant_cell( id, "hw_slant_minor_", i, j ) ) {
+        if( i >= 0 && i <= 2 && j >= -2 && j <= 0 ) {
+            canonical = &SLANT_CW_PORTS[( j + 2 ) * 3 + i];
+        }
+    }
+    if( canonical == nullptr ) {
+        canonical = special_cell_edge_ports( id );
+    }
+    if( canonical == nullptr ) {
+        canonical = straight_highway_edge_ports( id );
+    }
+    if( canonical == nullptr ) {
+        return false;
+    }
+    const int rot = static_cast<int>( oter.get_dir() );
+    out = rot == 0 ? *canonical : rotate_edge_ports( *canonical, rot );
+    return true;
+}
+
+// Edge mask for a cell of a large highway special (bend, trumpet,
+// cloverleaf, diamond interchange, rest area parking), or ROAD_MASK_UNKNOWN.
+int highway_special_edge_mask( const std::string &id )
+{
+    for( const highway_special_mask_table &table : HIGHWAY_SPECIAL_MASK_TABLES ) {
+        if( id.compare( 0, table.prefix.size(), table.prefix ) != 0 ) {
+            continue;
+        }
+        int i = 0;
+        int j = 0;
+        const std::string prefix( table.prefix );
+        if( !parse_slant_cell( id, prefix, i, j ) ) {
+            continue;
+        }
+        if( i < table.i_min || i >= table.i_min + table.width ||
+            j < table.j_min || j >= table.j_min + table.height ) {
+            return ROAD_MASK_UNKNOWN;
+        }
+        return table.masks[( j - table.j_min ) * table.width + ( i - table.i_min )];
+    }
+    return ROAD_MASK_UNKNOWN;
+}
+
+int edge_mask_from_letter_set( const std::string &letters )
+{
+    int mask = 0;
+    for( const char c : letters ) {
+        switch( c ) {
+            case 'n': mask |= ROAD_EDGE_N; break;
+            case 'e': mask |= ROAD_EDGE_E; break;
+            case 's': mask |= ROAD_EDGE_S; break;
+            case 'w': mask |= ROAD_EDGE_W; break;
+            default: return ROAD_MASK_UNKNOWN;
+        }
+    }
+    return mask == 0 ? ROAD_MASK_UNKNOWN : mask;
+}
+
+// Parses "<i>_<j>" suffixes of slant overmap terrain ids.
+bool parse_slant_cell( const std::string &id, const std::string &prefix,
+                       int &i, int &j )
+{
+    if( id.compare( 0, prefix.size(), prefix ) != 0 ) {
+        return false;
+    }
+    const std::string rest = id.substr( prefix.size() );
+    const size_t us = rest.rfind( '_' );
+    if( us == std::string::npos ) {
+        return false;
+    }
+    try {
+        i = std::stoi( rest.substr( 0, us ) );
+        j = std::stoi( rest.substr( us + 1 ) );
+    } catch( const std::exception & ) {
+        return false;
+    }
+    return true;
+}
+
+// Returns the mask of OMT edges crossed by road for the given overmap
+// terrain, or ROAD_MASK_UNKNOWN when the terrain does not define a usable
+// road layout (fields, forests, complex interchange specials, ...).
+int road_edge_mask_for_oter( const oter_t &oter )
+{
+    const std::string id = oter.id_no_dir_or_connections;
+    int mask = ROAD_MASK_UNKNOWN;
+
+    int i = 0;
+    int j = 0;
+    if( parse_slant_cell( id, "hw_slant_minor_cc_", i, j ) ) {
+        // i in [-1,1], j in [-2,0]
+        if( i >= -1 && i <= 1 && j >= -2 && j <= 0 ) {
+            mask = SLANT_CC[i + 1][j + 2];
+        }
+    } else if( parse_slant_cell( id, "hw_slant_minor_", i, j ) ) {
+        // i in [0,2], j in [-2,0]
+        if( i >= 0 && i <= 2 && j >= -2 && j <= 0 ) {
+            mask = SLANT_CW[i][j + 2];
+        }
+    } else if( id == "hw_road" || id == "hw_road_bridge" || id == "hw_road_empty" ) {
+        // Straight dual-carriageway segment: the road band runs along the
+        // OMT's N-S axis in its canonical orientation and reaches the N, S
+        // and E borders (the paired opposite carriageway lies to the E).
+        mask = ROAD_EDGE_N | ROAD_EDGE_E | ROAD_EDGE_S;
+    } else if( id == "hw_three_lane" || id == "hw_three_lane_merge_w" ||
+               id == "hw_three_lane_merge_e" ) {
+        // Wide three-lane highway: pavement reaches all four OMT borders.
+        mask = ROAD_EDGES_ALL;
+    } else {
+        // Regular road tiles encode their edges as letters after "road_"
+        // (road_ew, road_nesw, road_wn, road_ne, ...). "road_end_*" are dead
+        // ends with ambiguous connectivity -- leave them unconstrained.
+        const size_t pos = id.find( "road_" );
+        if( pos != std::string::npos ) {
+            const std::string rest = id.substr( pos + 5 );
+            // "road_end*" / "rural_road_end*" are dead-end stubs whose
+            // connectivity is ambiguous -- leave them unconstrained.
+            if( rest.compare( 0, 3, "end" ) != 0 ) {
+                std::string letters;
+                for( const char c : rest ) {
+                    if( c == 'n' || c == 'e' || c == 's' || c == 'w' ) {
+                        letters += c;
+                    } else {
+                        break;
+                    }
+                }
+                mask = edge_mask_from_letter_set( letters );
+            }
+        }
+        if( mask == ROAD_MASK_UNKNOWN ) {
+            // Large interchange/bend specials carry per-cell edge masks
+            // decoded from their mapgen rows (bend, trumpet, cloverleaf,
+            // diamond interchange, rest area parking).
+            mask = highway_special_edge_mask( id );
+        }
+    }
+
+    if( mask == ROAD_MASK_UNKNOWN ) {
+        return ROAD_MASK_UNKNOWN;
+    }
+    const int rot = static_cast<int>( oter.get_dir() );
+    return rot == 0 ? mask : rotate_edge_mask( mask, rot );
+}
+
+int road_edge_mask_at( const tripoint_abs_omt &omt )
+{
+    const oter_id &id = overmap_buffer.ter_existing( omt );
+    const oter_t &oter = id.obj();
+    if( oter.id_no_dir_or_connections.empty() ) {
+        return ROAD_MASK_UNKNOWN;
+    }
+    return road_edge_mask_for_oter( oter );
+}
+
+// Bit of the OMT edge between two 4-neighbouring OMTs, seen from `from`.
+// Returns 0 for hops that are not simple 4-neighbour moves on the same Z
+// (e.g. z-level transitions at ramps): those carry no edge information and
+// must stay unconstrained.
+int edge_bit_towards( const tripoint_abs_omt &from, const tripoint_abs_omt &to )
+{
+    if( from.z() != to.z() ) {
+        return 0;
+    }
+    const int dx = to.x() - from.x();
+    const int dy = to.y() - from.y();
+    if( dx > 0 && dy == 0 ) {
+        return ROAD_EDGE_E;
+    }
+    if( dx < 0 && dy == 0 ) {
+        return ROAD_EDGE_W;
+    }
+    if( dy > 0 && dx == 0 ) {
+        return ROAD_EDGE_S;
+    }
+    if( dy < 0 && dx == 0 ) {
+        return ROAD_EDGE_N;
+    }
+    return 0;
+}
+
+// Cost of driving hop u -> v at OMT granularity. Heavy penalties mark hops
+// where the overmap road layout says no road connects the two OMTs.
+int road_hop_cost( const tripoint_abs_omt &u, const tripoint_abs_omt &v )
+{
+    constexpr int NO_EXIT_PENALTY = 100000;
+    constexpr int NO_ROAD_OMT_PENALTY = 50000;
+    constexpr int NO_ENTRY_PENALTY = 500;
+    const int edge = edge_bit_towards( u, v );
+    if( edge == 0 ) {
+        // Not a plain 4-neighbour same-Z hop (z transition, teleport, ...):
+        // no road-layout information applies.
+        return 1;
+    }
+    int cost = 1;
+    const int mu = road_edge_mask_at( u );
+    if( mu >= 0 && !( mu & edge ) ) {
+        // u's road never reaches the border toward v.
+        cost += NO_EXIT_PENALTY;
+    }
+    const int mv = road_edge_mask_at( v );
+    if( mv == 0 ) {
+        // v is a highway-terrain OMT whose road layout is known to be empty
+        // (e.g. the roadless corner cells of a slant special): entering it
+        // means leaving the road entirely.
+        cost += NO_ROAD_OMT_PENALTY;
+    } else if( mv > 0 && !( mv & edge ) ) {
+        // v's road never reaches the border from u. This is only a soft
+        // penalty: edge masks derived from overmap terrain ids can miss
+        // marginal crossings, so a missing entry edge alone must not force
+        // a reroute -- it only makes detours prefer cleaner entries.
+        cost += NO_ENTRY_PENALTY;
+    }
+    return cost;
+}
+
+bool road_hop_is_broken( const tripoint_abs_omt &u, const tripoint_abs_omt &v )
+{
+    const int edge = edge_bit_towards( u, v );
+    if( edge == 0 ) {
+        return false;
+    }
+    const int mu = road_edge_mask_at( u );
+    if( mu >= 0 && !( mu & edge ) ) {
+        return true;
+    }
+    return road_edge_mask_at( v ) == 0;
+}
+
+} // namespace
+
+void overmapbuffer::repair_travel_path_for_roads( std::vector<tripoint_abs_omt> &path )
+{
+    if( path.size() < 3 ) {
+        return;
+    }
+    // Work in driving order: path is destination-first (front() = final
+    // destination, back() = next hop), so reverse it.
+    std::vector<tripoint_abs_omt> d( path.rbegin(), path.rend() );
+
+    // Fast path: nothing to repair when no hop is broken.
+    bool any_broken = false;
+    for( size_t i = 0; i + 1 < d.size() && !any_broken; i++ ) {
+        any_broken = road_hop_is_broken( d[i], d[i + 1] );
+    }
+    if( !any_broken ) {
+        return;
+    }
+
+    const auto rejoin_index = [&d]( const tripoint_abs_omt &p, size_t after ) {
+        for( size_t j = after + 1; j < d.size(); j++ ) {
+            if( d[j].xy() == p.xy() && d[j].z() == p.z() ) {
+                return j;
+            }
+        }
+        return std::numeric_limits<size_t>::max();
+    };
+
+    int expansion_budget = 60000;
+    size_t repairs = 0;
+    for( size_t i = 0; i + 1 < d.size() && repairs < d.size(); ) {
+        if( !road_hop_is_broken( d[i], d[i + 1] ) ) {
+            i++;
+            continue;
+        }
+
+        // Bounded Dijkstra from d[i] over the OMT grid; the first path node
+        // popped is the cheapest rejoin point ahead on the route.
+        const tripoint_abs_omt start = d[i];
+        struct queue_entry {
+            int cost;
+            tripoint_abs_omt pos;
+            bool operator>( const queue_entry &o ) const {
+                return cost > o.cost;
+            }
+        };
+        std::priority_queue<queue_entry, std::vector<queue_entry>, std::greater<>> open;
+        std::map<tripoint_abs_omt, int> cost_so_far;
+        std::map<tripoint_abs_omt, tripoint_abs_omt> parent;
+        open.push( { 0, start } );
+        cost_so_far[start] = 0;
+        tripoint_abs_omt goal = tripoint_abs_omt::invalid;
+        size_t goal_j = std::numeric_limits<size_t>::max();
+        int expansions = 0;
+        while( !open.empty() && expansions < 4000 && expansion_budget > 0 ) {
+            const queue_entry cur = open.top();
+            open.pop();
+            if( cost_so_far[cur.pos] < cur.cost ) {
+                continue;
+            }
+            expansions++;
+            expansion_budget--;
+            const size_t j = rejoin_index( cur.pos, i );
+            if( j != std::numeric_limits<size_t>::max() ) {
+                goal = cur.pos;
+                goal_j = j;
+                break;
+            }
+            for( const tripoint &dir : { tripoint::east, tripoint::south,
+                                         tripoint::west, tripoint::north } ) {
+                const tripoint_abs_omt nxt = cur.pos + dir;
+                if( nxt.z() != start.z() ) {
+                    continue;
+                }
+                // Keep the search local: detours around a slant/bend special
+                // span at most a few OMTs.
+                if( std::abs( nxt.x() - start.x() ) + std::abs( nxt.y() - start.y() ) > 14 ) {
+                    continue;
+                }
+                const int ncost = cur.cost + road_hop_cost( cur.pos, nxt );
+                auto it = cost_so_far.find( nxt );
+                if( it == cost_so_far.end() || ncost < it->second ) {
+                    cost_so_far[nxt] = ncost;
+                    parent[nxt] = cur.pos;
+                    open.push( { ncost, nxt } );
+                }
+            }
+        }
+
+        if( goal.is_invalid() ) {
+            // No road-connected detour found; keep the original hop.
+            i++;
+            continue;
+        }
+
+        // Reconstruct the detour start..goal and splice it in, replacing the
+        // hops d[i]..d[goal_j].
+        std::vector<tripoint_abs_omt> detour;
+        for( tripoint_abs_omt p = goal;; p = parent[p] ) {
+            detour.push_back( p );
+            if( p == start ) {
+                break;
+            }
+        }
+        std::reverse( detour.begin(), detour.end() );
+        std::vector<tripoint_abs_omt> nd;
+        nd.reserve( d.size() + detour.size() );
+        nd.insert( nd.end(), d.begin(), d.begin() + i + 1 );
+        nd.insert( nd.end(), detour.begin() + 1, detour.end() );
+        nd.insert( nd.end(), d.begin() + goal_j + 1, d.end() );
+        d = std::move( nd );
+        repairs++;
+        // The detour's first hop was already the cheapest exit Dijkstra
+        // found; re-checking it cannot improve anything and would loop
+        // forever when the start cell itself is roadless.  Interior detour
+        // hops are still examined as the scan advances through them.
+        i++;
+    }
+
+    path.assign( d.rbegin(), d.rend() );
+    if( repairs > 0 ) {
+        DebugLog( D_INFO, D_GAME ) << "autodrive path repair: " << repairs
+                                   << " broken hops rerouted, new_len=" << path.size();
+    }
+}
+
+std::optional<uint32_t> overmapbuffer::road_edge_crossing_mask( const tripoint_abs_omt &u,
+        const tripoint_abs_omt &v )
+{
+    const int edge = edge_bit_towards( u, v );
+    if( edge == 0 ) {
+        return std::nullopt;
+    }
+    const oter_id &id_u = ter_existing( u );
+    const oter_id &id_v = ter_existing( v );
+    if( !id_u.is_valid() || !id_v.is_valid() ) {
+        return std::nullopt;
+    }
+    const oter_t &oter_u = id_u.obj();
+    const oter_t &oter_v = id_v.obj();
+    edge_port_masks pu{};
+    edge_port_masks pv{};
+    if( !road_edge_ports_for_oter( oter_u, pu ) ||
+        !road_edge_ports_for_oter( oter_v, pv ) ) {
+        return std::nullopt;
+    }
+    // Edge bit -> port index (N,E,S,W = 0,1,2,3); the shared edge is seen from
+    // opposite sides, so v's mask sits two positions around the ring.
+    const int ei = ( edge == ROAD_EDGE_N ) ? 0 : ( edge == ROAD_EDGE_E ) ? 1 :
+                   ( edge == ROAD_EDGE_S ) ? 2 : 3;
+    const auto dilate = []( uint32_t m ) {
+        return ( ( m << 1 ) | ( m >> 1 ) | m ) & 0x00FFFFFFu;
+    };
+    return dilate( pu[ei] ) & dilate( pv[( ei + 2 ) % 4] );
 }
 
 bool overmapbuffer::reveal_route( const tripoint_abs_omt &source, const tripoint_abs_omt &dest,

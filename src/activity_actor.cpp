@@ -784,6 +784,10 @@ void autodrive_activity_actor::do_turn( player_activity &act, Character &who )
 {
     map &here = get_map();
 
+    // Refresh the vehicle pointer every turn: the vehicle may have been
+    // destroyed since the last turn (e.g. sank in deep water), which would
+    // leave player_vehicle dangling.
+    update_player_vehicle( who );
     if( who.in_vehicle && who.controlling_vehicle && player_vehicle ) {
         if( who.get_moves() <= 0 ) {
             // out of moves? the driver's not doing anything this turn

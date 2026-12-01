@@ -11,7 +11,9 @@
 #include <memory>
 #include <optional>
 #include <queue>
+#include <set>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -32,6 +34,8 @@
 #include "map_scale_constants.h"
 #include "mapdata.h"
 #include "mdarray.h"
+#include "messages.h"
+#include "overmapbuffer.h"
 #include "point.h"
 #include "tileray.h"
 #include "translations.h"
@@ -132,7 +136,7 @@
  *
  * In order to keep the memory footprint small and constant, this implementation uses a different
  * coordinate system for the navigation caches than on the game map. The "nav map" is always
- * allocated to the size of two OMTs wide and one OMT high. Picture it like having one OMT `a` on
+ * allocated to the size of two OMTs wide and two OMTs tall. Picture it like having one OMT `a` on
  * the left and one OMT `b` on the right. The coordinates of the nav map are translated and
  * rotated so that `a` is always the current OMT and `b` is the next OMT we are trying to reach.
  * So even if, for example, we are planning a route south, the nav map is still allocated as two
@@ -150,7 +154,13 @@ static const ter_str_id ter_t_open_air( "t_open_air" );
 static constexpr int OMT_SIZE = coords::map_squares_per( coords::omt );
 static constexpr int NAV_MAP_NUM_OMT = 2;
 static constexpr int NAV_MAP_SIZE_X = NAV_MAP_NUM_OMT * OMT_SIZE;
-static constexpr int NAV_MAP_SIZE_Y = OMT_SIZE;
+// The nav window is two OMTs tall (one either side of the overmap path's
+// OMT row): roads that weave or curve laterally would otherwise leave the
+// search space and the planner would either fail outright or hug the walls.
+static constexpr int NAV_MAP_SIZE_Y = 2 * OMT_SIZE;
+// Offset applied to edge-local y coordinates (0..OMT_SIZE) so they land on
+// the OMT row band inside the taller nav window.
+static constexpr int EDGE_Y_OFFSET = NAV_MAP_SIZE_Y / 2 - OMT_SIZE / 2;
 static constexpr int NAV_VIEW_PADDING = OMT_SIZE;
 static constexpr int NAV_VIEW_SIZE_X = NAV_MAP_SIZE_X + 2 * NAV_VIEW_PADDING;
 static constexpr int NAV_VIEW_SIZE_Y = NAV_MAP_SIZE_Y + 2 * NAV_VIEW_PADDING;
@@ -261,8 +271,14 @@ struct navigation_node {
     int16_t tileray_steps;
     int16_t speed;
     int8_t target_speed_tps;
+    // number of consecutive nodes reached by steering; used to cap speed
+    // through sustained turns
+    int8_t turn_streak;
     bool is_goal;
 };
+
+// All nodes discovered by the A* search, keyed by address.
+using known_node_map = std::unordered_map<node_address, navigation_node, node_address_hasher>;
 
 /*
  * Data type describing a point transformation via translation and rotation.
@@ -347,10 +363,21 @@ struct auto_navigation_data {
     // where on the nav map the vehicle pivot may be placed
     std::array<cata::mdarray<bool, point, NAV_VIEW_SIZE_X, NAV_VIEW_SIZE_Y>, NUM_ORIENTATIONS>
     valid_positions;
+    // BFS distance (tiles, capped) from each view tile to the nearest obstacle;
+    // used to prefer paths that keep lateral clearance from walls and guardrails
+    cata::mdarray<uint8_t, point, NAV_VIEW_SIZE_X, NAV_VIEW_SIZE_Y> obstacle_dist;
+    // per (facing, nav position): minimum obstacle_dist under the occupied zone
+    std::array<cata::mdarray<uint8_t, point, NAV_VIEW_SIZE_X, NAV_VIEW_SIZE_Y>, NUM_ORIENTATIONS>
+    pos_clearance;
     // node addresses that are valid end positions
     std::unordered_set<node_address, node_address_hasher> goal_zone;
     // the middle of the goal zone, in nav map coords
     std::array<point, NAV_MAP_NUM_OMT> goal_points;
+    // diagnostics describing the goal edge chosen by compute_goal_zone
+    point goal_edge_dir = point::zero;
+    bool goal_edge_preferred = false;
+    bool goal_edge_crossing = false;
+    int goal_edge_hops_ahead = -1;
 
     // computed path to next OMT
     std::vector<navigation_step> path;
@@ -399,16 +426,53 @@ class vehicle::autodrive_controller
 {
     public:
         explicit autodrive_controller( const vehicle &driven_veh, const Character &driver );
+        const vehicle &get_driven_vehicle() const {
+            return driven_veh;
+        }
         const Character &get_driver() {
             return driver;
         }
         const auto_navigation_data &get_data() {
             return data;
         }
+        // When the single preferred goal edge proves unreachable, retry
+        // pathfinding once with every viable exit edge of next_omt as a
+        // goal so A* can route around via an off-path exit.
+        bool relaxed_goal_zone = false;
+        // Closest-to-goal distance (in nav tiles) achieved by a best-effort
+        // creep path in the current corridor; the creep fallback only fires
+        // while it keeps finding strictly closer frontiers, so a vehicle
+        // pinned at a dead end falls back to braking/replanning instead of
+        // creeping in place forever. Reset together with relaxed_goal_zone.
+        mutable int progress_fallback_best = std::numeric_limits<int>::max();
+        // Arms the best-effort creep fallback in compute_path. do_autodrive
+        // sets this only after replan_overmap_path() reports the route
+        // cannot be improved, so ordinary local A* failures keep the normal
+        // brake-and-replan recovery untouched.
+        bool allow_progress_fallback = false;
         void check_safe_speed( map &here );
         std::optional<navigation_step> compute_next_step( map &here );
-        collision_check_result check_collision_zone( map &here, orientation turn_dir );
+        collision_check_result check_collision_zone( map &here, orientation turn_dir,
+                int &hazard_steps );
+        int rotation_clearance( map &here, orientation target ) const;
         void reduce_speed();
+        // Turns since the overmap route was last rebuilt; drives the periodic
+        // replan in do_autodrive so the global route keeps tracking where the
+        // vehicle really is instead of staying frozen at planning time.
+        int turns_since_replan = 0;
+        // Consecutive turns with no local path; bounds the stop-and-replan
+        // recovery so a vehicle trapped in a tile-level dead end still aborts.
+        int consecutive_path_failures = 0;
+        // Route-level stall watchdog state; see check_route_progress().
+        int stall_turns = 0;
+        int best_hops_left = std::numeric_limits<int>::max();
+        int best_goal_dist = std::numeric_limits<int>::max();
+        // Feeds the stall watchdog with the vehicle's current OMT and the
+        // remaining overmap route; returns true once neither remaining hops
+        // nor OMT distance to the destination has improved for a long
+        // window, i.e. the route is undrivable and the caller should abort.
+        bool check_route_progress( const tripoint_abs_omt &veh_omt,
+                                   const std::vector<tripoint_abs_omt> &omt_path );
 
     private:
         const vehicle &driven_veh;
@@ -418,19 +482,33 @@ class vehicle::autodrive_controller
 
         void compute_coordinates();
         bool check_drivable( map &here, const tripoint_bub_ms &pt ) const;
+        bool check_drivable_physical( map &here, const tripoint_bub_ms &pt ) const;
         void compute_obstacles( map &here );
         void enqueue_if_ramp( point_queue &ramp_points, const map &here, const tripoint_bub_ms &p ) const;
         void compute_obstacles_from_enqueued_ramp_points( point_queue &ramp_points, map &here );
         vehicle_profile compute_profile( map &here, orientation facing ) const;
         void compute_valid_positions();
-        void compute_goal_zone();
+        void compute_goal_zone( map &here );
         void precompute_data( map &here );
         bool check_greedy_mode();
         scored_address compute_node_score( const node_address &addr, const navigation_node &node ) const;
         void compute_next_nodes( const node_address &addr, const navigation_node &node,
-                                 int target_speed_tps,
+                                 int target_speed_tps, const point &path_origin,
+                                 const point &path_goal,
                                  std::vector<std::pair<node_address, navigation_node>> &next_nodes ) const;
         std::optional<std::vector<navigation_step>> compute_path( int speed_tps ) const;
+        // Rebuilds the navigation_step list for a node found by the A* search.
+        std::vector<navigation_step> reconstruct_path( const known_node_map &known_nodes,
+                             const node_address &start, node_address addr ) const;
+        // Last-resort path to the explored node closest to the goal, used when
+        // the overmap route cannot be improved but the vehicle is trapped at
+        // lane level. See the implementation for the gating conditions.
+        std::optional<std::vector<navigation_step>> compute_progress_fallback_path(
+            const node_address &start, const known_node_map &known_nodes,
+            int speed_tps ) const;
+        // Plans a path at the current max cautious speed, halving the speed
+        // and retrying until one succeeds or the minimum speed is reached.
+        std::optional<std::vector<navigation_step>> plan_path();
 };
 
 static const std::array<orientation, NUM_ORIENTATIONS> &all_orientations()
@@ -633,6 +711,12 @@ static int signum( int val )
     return ( 0 < val ) - ( val < 0 );
 }
 
+// Cardinal letter for an OMT-direction vector, used in goal-zone diagnostics.
+static const char *cardinal_dir( const point &d )
+{
+    return d.x > 0 ? "E" : d.x < 0 ? "W" : d.y > 0 ? "S" : "N";
+}
+
 tripoint_bub_ms auto_navigation_data::adjust_z( map &here, const tripoint_bub_ms &p ) const
 {
     if( !land_ok ) {
@@ -663,15 +747,20 @@ void vehicle::autodrive_controller::compute_coordinates()
 {
     data.view_bounds = { point::zero, {NAV_VIEW_SIZE_X, NAV_VIEW_SIZE_Y} };
     data.nav_bounds = { point::zero, {NAV_MAP_SIZE_X, NAV_MAP_SIZE_Y} };
-    data.next_omt_bounds = { {OMT_SIZE, 0}, {OMT_SIZE * 2, OMT_SIZE} };
+    data.next_omt_bounds = { {OMT_SIZE, OMT_SIZE / 2},
+                             {OMT_SIZE * 2, NAV_MAP_SIZE_Y - OMT_SIZE / 2} };
 
     const tripoint_rel_omt omt_diff = data.next_omt - data.current_omt;
     quad_rotation next_dir = to_quad_rotation( omt_diff.raw().xy() );
-    point mid_omt( OMT_SIZE / 2, OMT_SIZE / 2 );
-    const tripoint_abs_ms abs_mid_omt = project_to<coords::ms>( data.current_omt ) + mid_omt;
+    const point omt_center( OMT_SIZE / 2, OMT_SIZE / 2 );
+    const tripoint_abs_ms abs_mid_omt = project_to<coords::ms>( data.current_omt ) + omt_center;
+    // nav pivot: the nav-space point that maps onto the current OMT's center.
+    // With the taller nav window the OMT row sits in the middle band, not at
+    // the top edge.
+    const point nav_pivot( OMT_SIZE / 2, NAV_MAP_SIZE_Y / 2 );
 
     data.nav_to_view = { point::zero, quad_rotation::d0, {NAV_VIEW_PADDING, NAV_VIEW_PADDING} } ;
-    data.nav_to_map = { mid_omt, next_dir, abs_mid_omt.raw().xy() };
+    data.nav_to_map = { nav_pivot, next_dir, abs_mid_omt.raw().xy() };
     data.view_to_map = data.nav_to_map;
     data.view_to_map.pre_offset += data.nav_to_view.post_offset;
 }
@@ -778,6 +867,23 @@ bool vehicle::autodrive_controller::check_drivable( map &here, const tripoint_bu
         }
     }
 
+    return check_drivable_physical( here, pt );
+}
+
+// Like check_drivable() but without the visibility requirement: used for
+// checking the swept area while rotating in place, where the driver may
+// legitimately lack line of sight to tiles beside/behind the vehicle (e.g.
+// NPC drivers at night).
+bool vehicle::autodrive_controller::check_drivable_physical( map &here,
+        const tripoint_bub_ms &pt ) const
+{
+    // check if another vehicle is there; tiles occupied by the current
+    // vehicle are evidently drivable
+    const optional_vpart_position ovp = here.veh_at( pt );
+    if( ovp ) {
+        return &ovp->vehicle() == &driven_veh;
+    }
+
     // check for creatures
     // TODO: padding around monsters
     Creature *critter = get_creature_tracker().creature_at( pt, true );
@@ -864,6 +970,41 @@ void vehicle::autodrive_controller::compute_obstacles( map &here )
         }
     }
     compute_obstacles_from_enqueued_ramp_points( ramp_points, here );
+
+    // multi-source BFS: distance from every view tile to the nearest obstacle,
+    // capped; tiles outside the view bounds count as obstacles (walls)
+    constexpr uint8_t DIST_CAP = 15;
+    std::queue<point> bfs;
+    for( int dx = 0; dx < NAV_VIEW_SIZE_X; dx++ ) {
+        for( int dy = 0; dy < NAV_VIEW_SIZE_Y; dy++ ) {
+            const bool obstacle = !data.view_bounds.contains( point( dx, dy ) ) ||
+                                  data.is_obstacle[dx][dy];
+            data.obstacle_dist[dx][dy] = obstacle ? 0 : DIST_CAP;
+            if( obstacle ) {
+                bfs.emplace( dx, dy );
+            }
+        }
+    }
+    while( !bfs.empty() ) {
+        const point p = bfs.front();
+        bfs.pop();
+        const uint8_t d = data.obstacle_dist[p.x][p.y];
+        if( d >= DIST_CAP ) {
+            continue;
+        }
+        for( const point &dir : { point( 1, 0 ), point( -1, 0 ),
+                                  point( 0, 1 ), point( 0, -1 ) } ) {
+            const point np = p + dir;
+            if( np.x < 0 || np.y < 0 || np.x >= NAV_VIEW_SIZE_X ||
+                np.y >= NAV_VIEW_SIZE_Y ) {
+                continue;
+            }
+            if( data.obstacle_dist[np.x][np.y] > d + 1 ) {
+                data.obstacle_dist[np.x][np.y] = d + 1;
+                bfs.emplace( np );
+            }
+        }
+    }
 }
 
 // Checks whether `p` is a drivable ramp up or down,
@@ -926,6 +1067,7 @@ void vehicle::autodrive_controller::compute_valid_positions()
             for( int my = 0; my < NAV_MAP_SIZE_Y; my++ ) {
                 const point nav_pt( mx, my );
                 bool valid = true;
+                uint8_t clearance = 255;
                 for( const point_rel_ms &veh_pt : profile.occupied_zone ) {
                     const point view_pt = data.nav_to_view.transform( nav_pt ) + veh_rot.transform(
                                               veh_pt.raw() ) - veh_rot.transform( point::zero );
@@ -933,44 +1075,413 @@ void vehicle::autodrive_controller::compute_valid_positions()
                         valid = false;
                         break;
                     }
+                    clearance = std::min<uint8_t>( clearance, data.obstacle_dist[view_pt.x][view_pt.y] );
                 }
                 data.valid_position( facing, nav_pt ) = valid;
+                data.pos_clearance[static_cast<int>( facing )][mx][my] = valid ? clearance : 0;
             }
         }
     }
 }
 
-void vehicle::autodrive_controller::compute_goal_zone()
+void vehicle::autodrive_controller::compute_goal_zone( map &here )
 {
     data.goal_zone.clear();
-    coord_transformation goal_transform;
-    if( data.next_next_omt.xy() != data.next_omt.xy() ) {
-        // set the goal at the edge of next_omt and next_next_omt (in next_omt
-        // space, pointing towards next_next_omt)
-        const point next_omt_middle( OMT_SIZE + OMT_SIZE / 2, OMT_SIZE / 2 );
-        const tripoint_rel_omt omt_diff = data.next_next_omt - data.next_omt;
-        const quad_rotation rotation = to_quad_rotation( omt_diff.raw().xy() ) - data.nav_to_map.rotation;
-        goal_transform = {next_omt_middle, rotation, next_omt_middle};
-    } else {
-        // set the goal at the edge of cur_omt and next_omt (in next_omt space,
-        // pointing away from cur_omt)
-        goal_transform = { point( OMT_SIZE - 1, 0 ), quad_rotation::d0, point::zero };
-    }
-    constexpr int max_turns = NUM_ORIENTATIONS / 8 + 1;
-    const int x = 2 * OMT_SIZE - 1;
-    for( int turns = -max_turns; turns <= max_turns; turns++ ) {
-        const orientation dir = orientation::d0 + turns;
-        static_assert( NAV_MAP_SIZE_Y == OMT_SIZE, "Unexpected nav map size" );
+    DebugLog( D_INFO, D_GAME ) << "autodrive goal zone recompute: cur("
+                               << data.current_omt.xy().x() << "," << data.current_omt.xy().y()
+                               << ") next(" << data.next_omt.xy().x() << "," << data.next_omt.xy().y()
+                               << ") nn(" << data.next_next_omt.xy().x() << ","
+                               << data.next_next_omt.xy().y() << ")"
+                               << ( data.next_next_omt.xy() == data.next_omt.xy() ? " [end-in-next]" : "" );
+    constexpr int x = 2 * OMT_SIZE - 1;
+    const point next_omt_middle( OMT_SIZE + OMT_SIZE / 2, NAV_MAP_SIZE_Y / 2 );
+    const int z = driven_veh.pos_bub( here ).z();
+
+    struct edge_scan {
+        std::array<bool, OMT_SIZE> crossing;
+        bool any_crossing;
+        // number of edge positions with a road crossing before dilation;
+        // a corner-sliver crossing (the road about to turn onto another
+        // edge) scores far lower than a real through-crossing
+        int raw_count;
+    };
+
+    // Scans the OMT_SIZE positions along the canonical far column of the nav
+    // map for a road crossing. `edge_transform` maps that column onto the
+    // physical edge being examined; `edge_step` is the outward unit normal of
+    // that edge in absolute map coordinates; `neighbor` is the OMT beyond the
+    // edge. Returns per-position flags, dilated by one tile once any crossing
+    // is found.
+    auto scan_edge = [&]( const coord_transformation &edge_transform,
+                          const point &edge_step,
+                          const tripoint_abs_omt &neighbor ) {
+        std::array<bool, OMT_SIZE> crossing{};
+        std::array<tripoint, OMT_SIZE> edge_pts{};
+        bool any_crossing = false;
         for( int y = 0; y < OMT_SIZE; y++ ) {
-            const point pt( x, y );
-            const node_address addr = goal_transform.transform( pt, dir );
-            if( data.valid_position( addr ) ) {
-                data.goal_zone.insert( addr );
+            const tripoint abs_pt = data.nav_to_map.transform(
+                                        edge_transform.transform( point( x, y + EDGE_Y_OFFSET ) ), z );
+            edge_pts[y] = abs_pt;
+            int road_count = 0;
+            for( int k = -2; k <= 2; k++ ) {
+                const tripoint_abs_ms abs_sample( abs_pt + point( edge_step.x * k,
+                                               edge_step.y * k ) );
+                const tripoint_bub_ms sample = here.get_bub( abs_sample );
+                // Guardrails and other thin obstacles carry the ROAD terrain
+                // flag, so the flag alone would count the guardrail line as a
+                // drivable crossing and aim the goal zone at the wall. Require
+                // the tile to be a real obstacle-free road surface instead.
+                const point view_pt = data.to_view( abs_sample );
+                const bool drivable = data.view_bounds.contains( view_pt ) &&
+                                      !data.is_obstacle[view_pt.x][view_pt.y];
+                if( here.inbounds( sample ) && drivable &&
+                    here.has_flag_ter_or_furn( ter_furn_flag::TFLAG_ROAD, sample ) ) {
+                    road_count++;
+                }
+            }
+            crossing[y] = road_count >= 3;
+            any_crossing |= crossing[y];
+        }
+        // Union in the exact crossing positions predicted by the static
+        // road-port graph: when both OMTs sharing this edge have known road
+        // layouts, the port masks say precisely which offsets along the edge
+        // are drivable -- including crossings the tile scan misses (unloaded
+        // tiles, guardrail-adjacent lanes) and excluding none of the scan's
+        // hits, so dynamically added connections are still found.
+        if( const std::optional<uint32_t> port_cross =
+                overmap_buffer.road_edge_crossing_mask( data.next_omt, neighbor ) ) {
+            const auto omt_origin = project_to<coords::ms>( data.next_omt ).xy();
+            for( int y = 0; y < OMT_SIZE; y++ ) {
+                if( crossing[y] ) {
+                    continue;
+                }
+                const int t = edge_step.x != 0 ? edge_pts[y].y - omt_origin.y() :
+                            edge_pts[y].x - omt_origin.x();
+                if( t >= 0 && t < OMT_SIZE && ( ( *port_cross >> t ) & 1 ) != 0 ) {
+                    crossing[y] = true;
+                    any_crossing = true;
+                }
             }
         }
+        int raw_count = 0;
+        for( const bool c : crossing ) {
+            raw_count += c ? 1 : 0;
+        }
+        if( any_crossing ) {
+            const std::array<bool, OMT_SIZE> raw = crossing;
+            for( int y = 0; y < OMT_SIZE; y++ ) {
+                crossing[y] = raw[y] || ( y > 0 && raw[y - 1] ) ||
+                              ( y + 1 < OMT_SIZE && raw[y + 1] );
+            }
+        }
+        return edge_scan{ crossing, any_crossing, raw_count };
+    };
+
+    // A candidate exit edge of next_omt: `dir` is the outward OMT direction
+    // across the edge in absolute coordinates, `transform`/`edge_step` describe
+    // the edge in nav/map space, `neighbor` is the OMT beyond the edge.
+    struct goal_edge_candidate {
+        point dir;
+        coord_transformation transform;
+        point edge_step;
+        tripoint_abs_omt neighbor;
+        bool preferred;
+    };
+
+    auto make_candidate = [&]( const point &dir, bool preferred ) {
+        const quad_rotation rotation = to_quad_rotation( dir ) - data.nav_to_map.rotation;
+        return goal_edge_candidate{
+            dir,
+            { next_omt_middle, rotation, next_omt_middle },
+            point( signum( dir.x ), signum( dir.y ) ),
+            data.next_omt + tripoint_rel_omt( dir.x, dir.y, 0 ),
+            preferred
+        };
+    };
+
+    // Emits goal_zone positions (and goal_points[1]) for the given edge.
+    // When `any_crossing` is false the whole edge is used as the goal.
+    auto emit_goal_edge = [&]( const coord_transformation &edge_transform,
+                               const std::array<bool, OMT_SIZE> &crossing,
+                               bool any_crossing ) {
+        constexpr int max_turns = NUM_ORIENTATIONS / 8 + 1;
+        for( int turns = -max_turns; turns <= max_turns; turns++ ) {
+            const orientation dir = orientation::d0 + turns;
+            for( int y = 0; y < OMT_SIZE; y++ ) {
+                if( any_crossing && !crossing[y] ) {
+                    continue;
+                }
+                const point pt( x, y + EDGE_Y_OFFSET );
+                const node_address addr = edge_transform.transform( pt, dir );
+                if( data.valid_position( addr ) ) {
+                    data.goal_zone.insert( addr );
+                }
+            }
+        }
+        int goal_y = OMT_SIZE / 2 - 1;
+        if( any_crossing ) {
+            int first = -1;
+            int last = -1;
+            for( int y = 0; y < OMT_SIZE; y++ ) {
+                if( crossing[y] ) {
+                    if( first < 0 ) {
+                        first = y;
+                    }
+                    last = y;
+                }
+            }
+            goal_y = ( first + last ) / 2;
+        }
+        data.goal_points[1] = edge_transform.transform( point( x, goal_y + EDGE_Y_OFFSET ) );
+    };
+
+    // Fallback goal when no single edge works: aim anywhere inside next_omt
+    // and let A* find the real drivable entry (water, guardrails and other
+    // obstacles keep it on the road).
+    auto emit_next_omt_interior = [&]() {
+        data.goal_zone.clear();
+        for( int x = OMT_SIZE; x < 2 * OMT_SIZE; x++ ) {
+            for( int y = EDGE_Y_OFFSET; y < EDGE_Y_OFFSET + OMT_SIZE; y++ ) {
+                for( orientation dir : all_orientations() ) {
+                    const node_address addr = make_node_address( point( x, y ), dir );
+                    if( data.valid_position( addr ) ) {
+                        data.goal_zone.insert( addr );
+                    }
+                }
+            }
+        }
+    };
+
+    if( data.next_next_omt.xy() == data.next_omt.xy() ) {
+        // Path end inside next_omt: set the goal at the edge of cur_omt and
+        // next_omt (in next_omt space, pointing away from cur_omt)
+        const tripoint_rel_omt omt_diff = data.next_omt - data.current_omt;
+        const point d = omt_diff.raw().xy();
+        goal_edge_candidate candidate = {
+            d,
+            { point( OMT_SIZE - 1, 0 ), quad_rotation::d0, point::zero },
+            point( signum( d.x ), signum( d.y ) ),
+            data.current_omt,
+            true
+        };
+        const auto crossing = scan_edge( candidate.transform, candidate.edge_step,
+                                         candidate.neighbor );
+        emit_goal_edge( candidate.transform, crossing.crossing, crossing.any_crossing );
+        if( crossing.any_crossing && data.goal_zone.size() < 8 ) {
+            // Corner-sliver crossing: the road turns onto another edge of
+            // next_omt just past the corner. Aim anywhere inside next_omt
+            // and let A* find the real drivable entry.
+            emit_next_omt_interior();
+        }
+        data.goal_edge_dir = d;
+        data.goal_edge_preferred = true;
+        data.goal_edge_crossing = crossing.any_crossing;
+        data.goal_edge_hops_ahead = -1;
+    } else {
+        // The edge of next_omt facing next_next_omt is the preferred goal, but
+        // on diagonal ("slant") highway sections the road often leaves next_omt
+        // through a different edge: the 4-connected overmap path only
+        // approximates the diagonal with orthogonal hops. Evaluate every exit
+        // edge of next_omt for a road crossing and prefer the preferred edge,
+        // then whichever crossing leads to the OMT nearest on the overmap path.
+        const point hop = ( data.next_omt - data.current_omt ).raw().xy();
+        const point preferred_dir = ( data.next_next_omt - data.next_omt ).raw().xy();
+        const point back_dir( -hop.x, -hop.y );
+        std::vector<goal_edge_candidate> candidates;
+        candidates.push_back( make_candidate( preferred_dir, true ) );
+        for( const point &dir : { hop, point( -hop.y, hop.x ), point( hop.y, -hop.x ) } ) {
+            if( dir == preferred_dir || dir == back_dir ) {
+                continue;
+            }
+            candidates.push_back( make_candidate( dir, false ) );
+        }
+
+        struct edge_eval {
+            const goal_edge_candidate *candidate;
+            std::array<bool, OMT_SIZE> crossing;
+            bool any_crossing;
+            int crossing_count;
+            int valid_count;
+            int hops_ahead;
+        };
+        std::vector<edge_eval> evals;
+        evals.reserve( candidates.size() );
+        for( const goal_edge_candidate &candidate : candidates ) {
+            const auto crossing = scan_edge( candidate.transform, candidate.edge_step,
+                                             candidate.neighbor );
+            // Emit once to learn how many goal positions survive
+            // valid_position(): a crossing that only clips the OMT corner
+            // collapses to a couple of nodes at the nav-window edge that
+            // A* cannot reach, while a real through-crossing yields a
+            // usable stretch of the edge.
+            int valid_count = 0;
+            if( crossing.any_crossing ) {
+                data.goal_zone.clear();
+                emit_goal_edge( candidate.transform, crossing.crossing, true );
+                valid_count = static_cast<int>( data.goal_zone.size() );
+            }
+            // Number of overmap hops until the OMT beyond this edge shows up on
+            // the path; smaller means the exit is needed sooner. Off-path exits
+            // rank last but are still allowed: the re-anchor logic in
+            // do_autodrive() copes with the vehicle slipping into an adjacent
+            // OMT that the 4-connected path did not choose.
+            int hops_ahead = std::numeric_limits<int>::max();
+            for( std::vector<tripoint_abs_omt>::size_type i = driver.omt_path.size();
+                    i-- > 0; ) {
+                if( driver.omt_path[i].xy() == candidate.neighbor.xy() ) {
+                    hops_ahead = static_cast<int>( driver.omt_path.size() - 1 - i );
+                    break;
+                }
+            }
+            evals.push_back( edge_eval{ &candidate, crossing.crossing,
+                                        crossing.any_crossing, crossing.raw_count,
+                                        valid_count, hops_ahead } );
+        }
+        data.goal_zone.clear();
+
+        // Order the edges to try. A crossing that spans only a tile or two
+        // along the edge is usually the road clipping the OMT corner right
+        // before it turns onto a different edge; aiming the goal there
+        // strands the vehicle against whatever lies past the corner. Edges
+        // with a substantial crossing -- where the road actually runs
+        // through -- are tried first, the path's preferred edge winning
+        // ties; corner-sliver crossings are a last resort, then the full
+        // preferred edge as a fallback.
+        int max_count = 0;
+        for( const edge_eval &eval : evals ) {
+            max_count = std::max( max_count, eval.valid_count );
+        }
+        const int substantial = std::max( 4, max_count / 4 );
+        const auto is_substantial = [substantial]( const edge_eval *e ) {
+            return e->valid_count >= substantial;
+        };
+
+        std::vector<const edge_eval *> attempts;
+        for( const edge_eval &eval : evals ) {
+            if( eval.candidate->preferred && eval.any_crossing &&
+                is_substantial( &eval ) ) {
+                attempts.push_back( &eval );
+                break;
+            }
+        }
+        std::vector<const edge_eval *> crossings;
+        for( const edge_eval &eval : evals ) {
+            if( eval.any_crossing &&
+                std::find( attempts.begin(), attempts.end(), &eval ) == attempts.end() ) {
+                crossings.push_back( &eval );
+            }
+        }
+        std::stable_sort( crossings.begin(), crossings.end(),
+        [&]( const edge_eval *a, const edge_eval *b ) {
+            const bool aw = is_substantial( a );
+            const bool bw = is_substantial( b );
+            if( aw != bw ) {
+                return aw;
+            }
+            if( a->hops_ahead != b->hops_ahead ) {
+                return a->hops_ahead < b->hops_ahead;
+            }
+            return !a->candidate->preferred && b->candidate->preferred;
+        } );
+        attempts.insert( attempts.end(), crossings.begin(), crossings.end() );
+
+        const edge_eval *fallback = nullptr;
+        for( const edge_eval &eval : evals ) {
+            if( eval.candidate->preferred ) {
+                fallback = &eval;
+                break;
+            }
+        }
+        const edge_eval *emitted = nullptr;
+        if( relaxed_goal_zone ) {
+            // Fallback mode: union every viable exit edge so A* can reach
+            // whichever crossing is actually drivable from the vehicle's
+            // position. The strict mode above commits to a single edge, which
+            // strands the vehicle when it sits on the wrong carriageway of a
+            // divided highway: the overmap path expects a crossing that only
+            // exists on the far side of a median the local planner cannot
+            // cross, while an off-path exit around the median end is right
+            // there. goal_points[1] keeps the last emitted edge's aim point;
+            // it only feeds the soft lateral-cost heuristic.
+            for( const edge_eval *eval : attempts ) {
+                if( eval->any_crossing ) {
+                    emit_goal_edge( eval->candidate->transform, eval->crossing, true );
+                }
+            }
+            if( data.goal_zone.empty() && fallback != nullptr ) {
+                emit_goal_edge( fallback->candidate->transform, fallback->crossing,
+                                false );
+            }
+            for( const edge_eval *eval : attempts ) {
+                if( eval->any_crossing ) {
+                    emitted = eval;
+                    break;
+                }
+            }
+            if( emitted == nullptr ) {
+                emitted = fallback;
+            }
+        } else {
+            for( const edge_eval *eval : attempts ) {
+                data.goal_zone.clear();
+                emit_goal_edge( eval->candidate->transform, eval->crossing, true );
+                if( !data.goal_zone.empty() ) {
+                    emitted = eval;
+                    break;
+                }
+            }
+            if( data.goal_zone.empty() && fallback != nullptr ) {
+                // No road found on any exit edge (e.g. cross-country driving),
+                // or every crossing sits against an obstacle: keep the full
+                // preferred edge as before.
+                data.goal_zone.clear();
+                emit_goal_edge( fallback->candidate->transform, fallback->crossing,
+                                false );
+                emitted = fallback;
+            }
+        }
+        if( emitted != nullptr && emitted->any_crossing &&
+            data.goal_zone.size() < 8 ) {
+            // The chosen crossing collapsed to a corner sliver: the road
+            // does not really run through the picked edge, it turns onto
+            // another one just past the corner. Aim anywhere inside
+            // next_omt instead; A* will find the actual drivable entry
+            // (water, guardrails and other obstacles keep it on the road).
+            emit_next_omt_interior();
+        }
+        if( emitted != nullptr ) {
+            data.goal_edge_dir = emitted->candidate->dir;
+            data.goal_edge_preferred = emitted->candidate->preferred;
+            data.goal_edge_crossing = emitted->any_crossing;
+            data.goal_edge_hops_ahead = emitted->hops_ahead;
+        }
+
+        // One line per OMT transition describing every candidate edge; enables
+        // diagnosing which highway directions the autopilot refuses and why.
+        std::string edges;
+        for( const edge_eval &eval : evals ) {
+            const point d = eval.candidate->dir;
+            edges += string_format( " %s%s(cross=%d,hops=%d,raw=%d,val=%d)",
+                                    cardinal_dir( d ),
+                                    eval.candidate->preferred ? "*" : "",
+                                    eval.any_crossing ? 1 : 0, eval.hops_ahead,
+                                    eval.crossing_count, eval.valid_count );
+        }
+        const std::string msg = string_format(
+                                    "autodrive goal zone: cur(%d,%d) next(%d,%d) nn(%d,%d) "
+                                    "chose %s%s cross=%d hops=%d | edges:%s",
+                                    data.current_omt.xy().x(), data.current_omt.xy().y(),
+                                    data.next_omt.xy().x(), data.next_omt.xy().y(),
+                                    data.next_next_omt.xy().x(), data.next_next_omt.xy().y(),
+                                    emitted != nullptr ? cardinal_dir( emitted->candidate->dir ) : "?",
+                                    emitted != nullptr && emitted->candidate->preferred ? "*" : "",
+                                    data.goal_edge_crossing ? 1 : 0, data.goal_edge_hops_ahead,
+                                    edges );
+        add_msg_debug( debugmode::DF_VEHICLE, "%s", msg );
+        DebugLog( D_INFO, D_GAME ) << msg;
     }
-    data.goal_points[0] = point( OMT_SIZE, OMT_SIZE / 2 - 1 );
-    data.goal_points[1] = goal_transform.transform( point( x, OMT_SIZE / 2 - 1 ) );
+
+    data.goal_points[0] = point( OMT_SIZE, NAV_MAP_SIZE_Y / 2 - 1 );
 }
 
 void vehicle::autodrive_controller::precompute_data( map &here )
@@ -984,6 +1495,9 @@ void vehicle::autodrive_controller::precompute_data( map &here )
         data.current_omt = current_omt;
         data.next_omt = next_omt;
         data.next_next_omt = next_next_omt;
+        // new corridor context: try the strict single-edge goal first again
+        relaxed_goal_zone = false;
+        progress_fallback_best = std::numeric_limits<int>::max();
 
         // initialize car and driver properties
         data.land_ok = driven_veh.valid_wheel_config( here );
@@ -1014,7 +1528,7 @@ void vehicle::autodrive_controller::precompute_data( map &here )
         compute_coordinates();
         compute_obstacles( here );
         compute_valid_positions();
-        compute_goal_zone();
+        compute_goal_zone( here );
         data.path.clear();
     }
 }
@@ -1027,6 +1541,7 @@ static navigation_node make_start_node( const node_address &start, const vehicle
     ret.tileray_steps = driven_veh.face.get_steps();
     ret.speed = driven_veh.velocity;
     ret.target_speed_tps = 0;
+    ret.turn_streak = 0;
     ret.is_goal = false;
     return ret;
 }
@@ -1069,18 +1584,38 @@ scored_address vehicle::autodrive_controller::compute_node_score( const node_add
 
 void vehicle::autodrive_controller::compute_next_nodes( const node_address &addr,
         const navigation_node &node, int target_speed_tps,
+        const point &path_origin, const point &path_goal,
         std::vector<std::pair<node_address, navigation_node>> &next_nodes )
 const
 {
     constexpr int move_cost = 10;
     constexpr int steering_cost = 1;
     constexpr int surface_cost_factor = 10;
-    const int sign = target_speed_tps > 0 ? 1 : -1;
-    const int target_speed = target_speed_tps * VMIPH_PER_TPS;
+    constexpr int lateral_cost_factor = 4;
+    // Each node can change heading by at most max_steer orientations, so the
+    // tightest arc the planner can express is proportional to the number of
+    // tiles covered per node. At cruise speed that arc is wider than what the
+    // vehicle can actually track: it drifts wide of the planned line, the
+    // reactive collision check slams the brakes at the last moment, and the
+    // car ends up crawling toward the wall. Capping speed once the turn
+    // streak shows a sustained curve commits the plan to a tighter, slower
+    // arc up front; the capped speed is stored per node and becomes the
+    // cruise speed for that step of the executed path.
+    int eff_target_tps = target_speed_tps;
+    if( node.turn_streak >= 2 ) {
+        const int dir = eff_target_tps > 0 ? 1 : -1;
+        eff_target_tps = dir * std::max<int8_t>( MIN_SPEED_TPS,
+                                                 std::abs( eff_target_tps ) / 2 );
+        if( node.turn_streak >= 6 ) {
+            eff_target_tps = dir * MIN_SPEED_TPS;
+        }
+    }
+    const int sign = eff_target_tps > 0 ? 1 : -1;
+    const int target_speed = eff_target_tps * VMIPH_PER_TPS;
     const int cur_omt = addr.x / OMT_SIZE;
     int next_speed = target_speed;
-    int num_tiles_to_move = std::abs( target_speed_tps );
-    if( target_speed_tps > 1 && node.speed < target_speed ) {
+    int num_tiles_to_move = std::abs( eff_target_tps );
+    if( eff_target_tps > 1 && node.speed < target_speed ) {
         const int cur_tps = std::min( std::max( node.speed / VMIPH_PER_TPS, 0 ),
                                       data.max_cautious_speed_tps - 1 );
         next_speed = std::min( std::max<int>( node.speed, 0 ) + data.acceleration[cur_tps], target_speed );
@@ -1132,11 +1667,53 @@ const
         // tiles costs more than the tiles saved by cutting the corner
         next_node.cost = node.cost + move_cost * num_tiles_to_move +
                          surface_cost_factor * surface_penalty + ( steer ? steering_cost : 0 );
+        // Prefer positions that keep the vehicle body away from obstacles:
+        // without this the A* happily plans paths that scrape guardrails and
+        // walls, since any technically-valid position costs the same.
+        {
+            constexpr int clearance_target = 4;
+            constexpr int clearance_cost_factor = 6;
+            const uint8_t cl = data.pos_clearance[static_cast<int>( next_addr.facing_dir )]
+                               [next_addr.x][next_addr.y];
+            next_node.cost += clearance_cost_factor *
+                              std::max( 0, clearance_target - static_cast<int>( cl ) );
+        }
+        // Penalize lateral deviation from the straight line between the start
+        // and the goal. Without this the A* happily plans wide S-curves that
+        // wander into the oncoming lane on divided highways.
+        {
+            const point rel = next_addr.get_point() - path_origin;
+            const point dir = path_goal - path_origin;
+            const int dir_len = std::max( 1, std::abs( dir.x ) + std::abs( dir.y ) );
+            const int lateral = std::abs( dir.x * rel.y - dir.y * rel.x ) / dir_len;
+            next_node.cost += lateral_cost_factor * lateral;
+        }
         next_node.speed = next_speed;
-        next_node.target_speed_tps = target_speed_tps;
+        next_node.target_speed_tps = eff_target_tps;
+        next_node.turn_streak = steer ? std::min<int>( node.turn_streak + 1, 120 ) : 0;
         next_node.is_goal = goal_found;
         next_nodes.emplace_back( next_addr, next_node );
     }
+}
+
+std::vector<navigation_step> vehicle::autodrive_controller::reconstruct_path(
+            const known_node_map &known_nodes, const node_address &start,
+            node_address addr ) const
+{
+    std::vector<navigation_step> path;
+    while( !( addr == start ) ) {
+        const navigation_node &node = known_nodes.at( addr );
+        const node_address &prev = node.prev;
+        const tripoint_abs_ms prev_loc( data.nav_to_map.transform( prev.get_point(),
+                                                data.current_omt.z() ) );
+        path.emplace_back( navigation_step{
+            data.adjust_z( prev_loc ),
+            data.nav_to_map.transform( addr.facing_dir ),
+            node.target_speed_tps
+        } );
+        addr = prev;
+    }
+    return path;
 }
 
 std::optional<std::vector<navigation_step>> vehicle::autodrive_controller::compute_path(
@@ -1146,10 +1723,9 @@ std::optional<std::vector<navigation_step>> vehicle::autodrive_controller::compu
         return std::nullopt;
     }
     // TODO: tweak this
-    constexpr int max_search_count = 10000;
-    std::vector<navigation_step> ret;
+    constexpr int max_search_count = 40000;
     // TODO: check simple reachability first and bail out or set upper bound on node score
-    std::unordered_map<node_address, navigation_node, node_address_hasher> known_nodes;
+    known_node_map known_nodes;
     std::priority_queue<scored_address, std::vector<scored_address>, std::greater<>>
             open_set;
     const tripoint_abs_ms veh_pos = driven_veh.pos_abs();
@@ -1158,28 +1734,19 @@ std::optional<std::vector<navigation_step>> vehicle::autodrive_controller::compu
     known_nodes.emplace( start, make_start_node( start, driven_veh ) );
     open_set.push( scored_address{ start, 0 } );
     std::vector<std::pair<node_address, navigation_node>> next_nodes;
+    const auto build_path = [&]( node_address addr ) {
+        return reconstruct_path( known_nodes, start, addr );
+    };
     while( !open_set.empty() ) {
         const node_address cur_addr = open_set.top().addr;
         open_set.pop();
         const navigation_node &cur_node = known_nodes[cur_addr];
         if( cur_node.is_goal ) {
-            node_address addr = cur_addr;
-            while( !( addr == start ) ) {
-                const navigation_node &node = known_nodes.at( addr );
-                const node_address &prev = node.prev;
-                const tripoint_abs_ms prev_loc( data.nav_to_map.transform( prev.get_point(),
-                                                data.current_omt.z() ) );
-                ret.emplace_back( navigation_step{
-                    data.adjust_z( prev_loc ),
-                    data.nav_to_map.transform( addr.facing_dir ),
-                    node.target_speed_tps
-                } );
-                addr = prev;
-            }
-            return ret;
+            return build_path( cur_addr );
         }
         next_nodes.clear();
-        compute_next_nodes( cur_addr, cur_node, speed_tps, next_nodes );
+        compute_next_nodes( cur_addr, cur_node, speed_tps, start.get_point(),
+                            data.goal_points.back(), next_nodes );
         for( const auto &next : next_nodes ) {
             const node_address &next_addr = next.first;
             const navigation_node &next_node = next.second;
@@ -1199,7 +1766,98 @@ std::optional<std::vector<navigation_step>> vehicle::autodrive_controller::compu
             }
         }
     }
-    return std::nullopt;
+    return compute_progress_fallback_path( start, known_nodes, speed_tps );
+}
+
+std::optional<std::vector<navigation_step>> vehicle::autodrive_controller::compute_progress_fallback_path(
+            const node_address &start, const known_node_map &known_nodes,
+            int speed_tps ) const
+{
+    // A* exhausted without reaching the goal zone. Before giving up, fall
+    // back to the explored node closest to the goal point: driving there
+    // keeps the vehicle making progress along whatever road is reachable
+    // (e.g. along a divided highway's median toward a crossover the current
+    // nav window cannot see yet). Each replan recenters the window, so the
+    // vehicle creeps forward until it either reaches the goal or runs out of
+    // reachable road, at which point the distance stops improving and we
+    // return nullopt so the caller can brake/abort as usual.
+    // Only do this when the caller explicitly armed the fallback (the
+    // overmap replan could not improve the route, so the vehicle is likely
+    // trapped at lane level, e.g. on the wrong carriageway of a divided
+    // highway) and only at minimum speed: a creep path must be taken
+    // carefully, not at whatever speed the failed attempts were planned for.
+    if( !allow_progress_fallback || speed_tps > MIN_SPEED_TPS ) {
+        return std::nullopt;
+    }
+    const point goal_pt = data.goal_points.back();
+    const int start_dist = std::abs( goal_pt.x - start.x ) + std::abs( goal_pt.y - start.y );
+    // Prefer frontiers on the road: an offroad node only wins if it is
+    // meaningfully closer to the goal, so the creep does not cut across
+    // fields into pockets the road never visits.
+    auto frontier_score = [&]( const node_address &a ) {
+        const point p = a.get_point();
+        const int d = std::abs( goal_pt.x - p.x ) + std::abs( goal_pt.y - p.y );
+        const point vp = data.nav_to_view.transform( p );
+        const int drag = data.view_bounds.contains( vp ) ?
+                         data.drag_cost[vp.x][vp.y] : 4;
+        return d + ( drag == 0 ? 0 : 6 );
+    };
+    node_address best_addr = start;
+    int best_score = frontier_score( start );
+    int best_dist = start_dist;
+    for( const auto &kv : known_nodes ) {
+        if( kv.first == start ) {
+            continue;
+        }
+        const int score = frontier_score( kv.first );
+        if( score < best_score ) {
+            best_score = score;
+            best_addr = kv.first;
+            const point p = kv.first.get_point();
+            best_dist = std::abs( goal_pt.x - p.x ) + std::abs( goal_pt.y - p.y );
+        }
+    }
+    // Require meaningful progress from the current position AND a new
+    // all-time frontier for this corridor; otherwise the vehicle is already
+    // at the closest reachable point and further creeping cannot help.
+    if( best_addr == start || best_dist + 4 >= start_dist ||
+        best_dist + 4 >= progress_fallback_best ) {
+        return std::nullopt;
+    }
+    progress_fallback_best = best_dist;
+    return reconstruct_path( known_nodes, start, best_addr );
+}
+
+bool vehicle::autodrive_controller::check_route_progress(
+            const tripoint_abs_omt &veh_omt,
+            const std::vector<tripoint_abs_omt> &omt_path )
+{
+    // An overmap route can be impossible at tile level (e.g. a divided-
+    // highway median with no crossing anywhere near) while the local
+    // planner keeps finding *some* path -- creep frontiers, re-anchored
+    // hops, repaired routes -- so the per-failure counters keep resetting
+    // and the vehicle orbits forever. Track real progress instead:
+    // remaining overmap hops and OMT distance to the destination.
+    const int hops_left = static_cast<int>( omt_path.size() );
+    const int goal_dist = rl_dist( veh_omt.xy(), omt_path.front().xy() );
+    if( hops_left < best_hops_left || goal_dist < best_goal_dist ) {
+        best_hops_left = std::min( best_hops_left, hops_left );
+        best_goal_dist = std::min( best_goal_dist, goal_dist );
+        stall_turns = 0;
+        return false;
+    }
+    return ++stall_turns > 500;
+}
+
+std::optional<std::vector<navigation_step>> vehicle::autodrive_controller::plan_path()
+{
+    auto path = compute_path( data.max_cautious_speed_tps );
+    while( !path && data.max_cautious_speed_tps > MIN_SPEED_TPS ) {
+        // high speed didn't work, try a lower speed
+        data.max_cautious_speed_tps /= 2;
+        path = compute_path( data.max_cautious_speed_tps );
+    }
+    return path;
 }
 
 vehicle::autodrive_controller::autodrive_controller( const vehicle &driven_veh,
@@ -1221,8 +1879,9 @@ void vehicle::autodrive_controller::check_safe_speed( map &here )
 }
 
 collision_check_result vehicle::autodrive_controller::check_collision_zone( map &here,
-        orientation turn_dir )
+        orientation turn_dir, int &hazard_steps )
 {
+    hazard_steps = 0;
     const tripoint_bub_ms veh_pos = driven_veh.pos_bub( here );
 
     // first check if we have any visibility in front, to prevent blind driving
@@ -1268,30 +1927,72 @@ collision_check_result vehicle::autodrive_controller::check_collision_zone( map 
         }
     }
 
-    // finally check the area further ahead; we can still avoid those collisions by reducing speed
-    collision_zone.clear();
+    // finally check the area further ahead; we can still avoid those collisions by reducing speed.
+    // Check every step separately so we know how far away the hazard is: the
+    // caller needs that distance to limit speed enough to stop in time, since
+    // the vehicle keeps its current velocity for the rest of this turn.
     for( int i = 1; i < speed_tps; i++ ) {
         tdir.advance();
         offset += point_rel_ms( tdir.dx(), tdir.dy() );
-        for( const point_rel_ms &p : profile.collision_points ) {
+        collision_zone.clear();
+        for( const point_rel_ms &p : profile.occupied_zone ) {
             collision_zone.insert( p + offset );
         }
-    }
-    for( const point_rel_ms &p : collision_zone ) {
-        const tripoint_bub_ms next = data.adjust_z( here, veh_pos + p );
-        if( !data.is_flying && !driver.sees( here, next ) ) {
-            return collision_check_result::slow_down;
-        }
-        if( !check_drivable( here, next ) ) {
-            return collision_check_result::slow_down;
+        for( const point_rel_ms &p : collision_zone ) {
+            const tripoint_bub_ms next = data.adjust_z( here, veh_pos + p );
+            // offset has been advanced i+1 times at this point (once for the
+            // close-range check, then once per loop iteration), so the hazard
+            // is i+1 steps ahead
+            const int hazard_distance = i + 1;
+            if( !data.is_flying && !driver.sees( here, next ) ) {
+                hazard_steps = hazard_distance;
+                return collision_check_result::slow_down;
+            }
+            if( !check_drivable( here, next ) ) {
+                hazard_steps = hazard_distance;
+                return collision_check_result::slow_down;
+            }
         }
     }
     return collision_check_result::ok;
 }
 
+int vehicle::autodrive_controller::rotation_clearance( map &here, orientation target ) const
+{
+    const orientation current = to_orientation( driven_veh.turn_dir );
+    const int total = orientation_diff( target, current );
+    if( total == 0 ) {
+        return 0;
+    }
+    const int dir_sign = signum( total );
+    const tripoint_bub_ms veh_pos = driven_veh.pos_bub( here );
+    int safe = 0;
+    for( int i = 1; i <= std::abs( total ); i++ ) {
+        const orientation mid = current + dir_sign * i;
+        const vehicle_profile &prof = data.profile( mid );
+        bool clear = true;
+        for( const point_rel_ms &p : prof.occupied_zone ) {
+            const tripoint_bub_ms pt = data.adjust_z( here, veh_pos + p );
+            if( !here.inbounds( pt ) || !check_drivable_physical( here, pt ) ) {
+                clear = false;
+                break;
+            }
+        }
+        if( !clear ) {
+            break;
+        }
+        safe = i;
+    }
+    return safe * dir_sign;
+}
+
 void vehicle::autodrive_controller::reduce_speed()
 {
-    data.max_cautious_speed_tps = MIN_SPEED_TPS;
+    // Halve the planning speed rather than dropping to a crawl: the hazard
+    // distance check in do_autodrive already caps this turn's velocity, and a
+    // full stop makes every tight corner cost minutes of recovery time.
+    data.max_cautious_speed_tps = std::max( MIN_SPEED_TPS,
+                                            data.max_cautious_speed_tps / 2 );
 }
 
 // Returns true, if greedy traveling mode should be enabled.
@@ -1312,15 +2013,53 @@ bool vehicle::autodrive_controller::check_greedy_mode()
     if( data.max_greedy_speed_tps <= data.max_cautious_speed_tps ) {
         return false;
     }
-    // If the whole computed path does not contain any turns, we can speed up
-    // until the next OMT.
-    bool straight_path = true;
+    // If the whole computed path does not bend away from a straight line, we
+    // can speed up until the next OMT. Judge straightness geometrically: the
+    // A* wiggles between equivalent orientations even on open ground, so
+    // comparing per-step headings rejects nearly every path. What matters is
+    // that the path stays inside a corridor the size of the vehicle.
+    if( data.path.size() < 2 ) {
+        return true;
+    }
+    const point near = data.path.back().pos.xy().raw();
+    const point far = data.path.front().pos.xy().raw();
+    const point dir = far - near;
+    const int dir_len = std::abs( dir.x ) + std::abs( dir.y );
+    if( dir_len == 0 ) {
+        return false;
+    }
     for( const navigation_step &step : data.path ) {
-        if( step.steering_dir != to_orientation( driven_veh.turn_dir ) ) {
-            straight_path = false;
+        const point rel = step.pos.xy().raw() - near;
+        const int lateral = std::abs( dir.x * rel.y - dir.y * rel.x ) / dir_len;
+        if( lateral > 3 ) {
+            return false;
         }
     }
-    return straight_path;
+    // Greedy mode holds a fixed steering direction, so it is only safe when
+    // the path direction matches the current heading exactly: a slant road
+    // angled a few degrees off the nose still counts as "straight" but would
+    // make the vehicle drift off the corridor at speed.
+    const orientation path_dir = approx_orientation( dir.x, dir.y );
+    if( orientation_diff( path_dir, to_orientation( driven_veh.turn_dir ) ) != 0 ) {
+        return false;
+    }
+    // ...and there must be room to wander: greedy steering is imperfect, so
+    // require a clear margin around the whole path. Without this a narrow
+    // corridor (e.g. an 8 tile slant band) qualifies as "straight" and the
+    // vehicle drifts into the water at 10 tps.
+    constexpr int clearance = 4;
+    for( const navigation_step &step : data.path ) {
+        const point vpt = data.to_view( step.pos );
+        for( int dx = -clearance; dx <= clearance; dx++ ) {
+            for( int dy = -clearance; dy <= clearance; dy++ ) {
+                const point p = vpt + point( dx, dy );
+                if( !data.view_bounds.contains( p ) || data.is_obstacle[p.x][p.y] ) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
 }
 
 std::optional<navigation_step> vehicle::autodrive_controller::compute_next_step( map &here )
@@ -1360,11 +2099,19 @@ std::optional<navigation_step> vehicle::autodrive_controller::compute_next_step(
         if( ( had_cached_path && !maintain_speed ) || driven_veh.velocity == 0 ) {
             data.max_cautious_speed_tps = MIN_SPEED_TPS;
         }
-        auto new_path = compute_path( data.max_cautious_speed_tps );
-        while( !new_path && data.max_cautious_speed_tps > MIN_SPEED_TPS ) {
-            // high speed didn't work, try a lower speed
-            data.max_cautious_speed_tps /= 2;
-            new_path = compute_path( data.max_cautious_speed_tps );
+        auto new_path = plan_path();
+        if( !new_path && !relaxed_goal_zone ) {
+            // The committed goal edge is unreachable from the vehicle's
+            // position. This happens on divided highways when the vehicle is
+            // on the wrong carriageway: the crossing the overmap path expects
+            // only exists on the far side of a median the local planner
+            // cannot cross. Retry once with every viable exit edge of
+            // next_omt as a goal so A* can route around via an off-path
+            // exit; the overmap replan re-anchors the route from wherever
+            // the vehicle ends up.
+            relaxed_goal_zone = true;
+            compute_goal_zone( here );
+            new_path = plan_path();
         }
         if( !new_path ) {
             return std::nullopt;
@@ -1375,9 +2122,12 @@ std::optional<navigation_step> vehicle::autodrive_controller::compute_next_step(
     if( in_greedy_mode ) {
         // If we are in greedy mode, we simply want to go forward at max speed
         // without any worry, so creating a fake navigation step with this goal.
+        // Steer along the planned path heading, not the current heading: on a
+        // straight-but-angled road (e.g. a slant highway) holding the current
+        // heading would drive straight off the corridor.
         navigation_step greedy_step;
         greedy_step.pos = driven_veh.pos_abs();
-        greedy_step.steering_dir = to_orientation( driven_veh.turn_dir );
+        greedy_step.steering_dir = data.path.back().steering_dir;
         greedy_step.target_speed_tps = data.max_greedy_speed_tps;
         return greedy_step;
     }
@@ -1386,7 +2136,9 @@ std::optional<navigation_step> vehicle::autodrive_controller::compute_next_step(
 
 std::vector<std::tuple<point_rel_ms, int, std::string>> vehicle::get_debug_overlay_data() const
 {
-    static const std::vector<std::string> debug_what = { "valid_position", "omt" };
+    static const std::vector<std::string> debug_what = {
+        "goal_zone", "goal_points", "path", "omt"
+    };
     std::vector<std::tuple<point_rel_ms, int, std::string>> ret;
     ret.reserve( collision_check_points.size() );
 
@@ -1405,39 +2157,7 @@ std::vector<std::tuple<point_rel_ms, int, std::string>> vehicle::get_debug_overl
 
     const orientation dir = to_orientation( face.dir() );
     for( const std::string &debug_str : debug_what ) {
-        if( debug_str == "profiles" ) {
-            const vehicle_profile &profile = data.profile( dir );
-            for( const point_rel_ms &p : profile.occupied_zone ) {
-                if( p.x() == 0 && p.y() == 0 ) {
-                    ret.emplace_back( p, catacurses::cyan, to_string( dir ) );
-                } else {
-                    ret.emplace_back( p, catacurses::green, "x" );
-                }
-            }
-            for( const point_rel_ms &p : profile.collision_points ) {
-                ret.emplace_back( p, catacurses::red, "o" );
-            }
-        } else if( debug_str == "is_obstacle" ) {
-            for( int dx = 0; dx < NAV_VIEW_SIZE_X; dx++ ) {
-                for( int dy = 0; dy < NAV_VIEW_SIZE_Y; dy++ ) {
-                    const bool obstacle = data.is_obstacle[dx][dy];
-                    const int color = obstacle ? catacurses::red : catacurses::green;
-                    const point_rel_ms pt{ data.view_to_map.transform( point( dx, dy ) ) - veh_pos.raw().xy() };
-                    ret.emplace_back( pt, color, obstacle ? "o" : "x" );
-                }
-            }
-        } else if( debug_str == "valid_position" ) {
-            const orientation tdir = data.nav_to_map.inverse().transform( dir );
-            for( int dx = 0; dx < NAV_MAP_SIZE_X; dx++ ) {
-                for( int dy = 0; dy < NAV_MAP_SIZE_Y; dy++ ) {
-                    const point nav_pt( dx, dy );
-                    const bool valid = data.valid_position( tdir, nav_pt );
-                    const int color = valid ? catacurses::green : catacurses::red;
-                    const point_rel_ms pt{ data.nav_to_map.transform( nav_pt ) - veh_pos.raw().xy() };
-                    ret.emplace_back( pt, color, to_string( dir ) );
-                }
-            }
-        } else if( debug_str == "goal_zone" ) {
+        if( debug_str == "goal_zone" ) {
             std::unordered_map<point, bool> goal_map;
             for( const node_address &addr : data.goal_zone ) {
                 goal_map[addr.get_point()] |= data.nav_to_map.transform( addr.facing_dir ) == dir;
@@ -1468,14 +2188,95 @@ std::vector<std::tuple<point_rel_ms, int, std::string>> vehicle::get_debug_overl
     return ret;
 }
 
+// Recompute the driver's overmap path from the vehicle's current OMT to the
+// final destination (front of the existing path). The overmap route only
+// knows terrain connectivity, not whether a road actually follows it, so the
+// vehicle can end up in a dead end or off the path entirely; replanning from
+// the current position gives the corridor logic a route that reflects where
+// the vehicle really is. Returns true if driver.omt_path was replaced.
+static bool replan_overmap_path( vehicle &veh, map &here, Character &driver )
+{
+    std::vector<tripoint_abs_omt> &omt_path = driver.omt_path;
+    if( omt_path.empty() ) {
+        return false;
+    }
+    const tripoint_abs_omt dest = omt_path.front();
+    const tripoint_abs_omt veh_omt = veh.pos_abs_omt();
+    if( dest == veh_omt ) {
+        return false;
+    }
+    // mirror the parameter selection in get_overmap_path_to() for driving
+    overmap_path_params params;
+    const bool can_fly = veh.is_rotorcraft( here ) && veh.is_flying_in_air();
+    const bool can_float = veh.can_float( here );
+    const bool can_drive = veh.valid_wheel_config( here );
+    if( can_fly ) {
+        params = overmap_path_params::for_aircraft();
+    } else if( can_float && !can_drive ) {
+        params = overmap_path_params::for_watercraft();
+    } else if( can_drive ) {
+        const float offroad_coeff = veh.k_traction( here, veh.wheel_area() *
+                                    veh.average_offroad_rating() );
+        const bool tiny = veh.get_points().size() <= 3;
+        params = overmap_path_params::for_land_vehicle( offroad_coeff, tiny, can_float );
+    } else {
+        return false;
+    }
+    std::vector<tripoint_abs_omt> new_path =
+        overmap_buffer.get_travel_path( veh_omt, dest, params ).points;
+    // Repair while the path still includes the vehicle's current OMT as
+    // back(): the first hop (current -> next) is the one most likely to be
+    // broken (roadless OMT, median-blocked crossing), and the repair needs to
+    // see it to reroute. Repairing after dropping it would hide that hop.
+    overmap_buffer.repair_travel_path_for_roads( new_path );
+    // get_travel_path keeps the source OMT as back(), but the driver's
+    // omt_path drops the OMT the vehicle is standing in (do_autodrive erases
+    // it each turn). Normalize here or every replan looks "different" and the
+    // route never converges. Repair before comparing for the same reason:
+    // the stored path was repaired when it was assigned.
+    while( !new_path.empty() && new_path.back() == veh_omt ) {
+        new_path.pop_back();
+    }
+    if( new_path.empty() ) {
+        return false;
+    }
+    if( new_path == omt_path ) {
+        return false;
+    }
+    omt_path = std::move( new_path );
+    DebugLog( D_INFO, D_GAME ) << "autodrive replan: veh omt("
+                               << veh_omt.xy().x() << "," << veh_omt.xy().y()
+                               << ") new path_len=" << omt_path.size();
+    return true;
+}
+
 autodrive_result vehicle::do_autodrive( map &here, Character &driver )
 {
+    // Bleed off speed like the handbrake does without disengaging the
+    // autopilot; used both when aborting (via stop_with_brake) and when a
+    // fresh overmap route was found while the vehicle has no local path.
+    const auto bleed_speed = [this, &here]() {
+        cruise_velocity = 0;
+        const int braking_power = std::abs( velocity ) / 2 + 10 * 100;
+        if( std::abs( velocity ) < braking_power ) {
+            stop( here );
+        } else {
+            velocity = ( velocity > 0 ? 1 : -1 ) * ( std::abs( velocity ) - braking_power );
+        }
+    };
+    // On abort the vehicle must not keep driving unmanned into whatever made
+    // us stop: cut speed like the handbrake does. Just clearing the autopilot
+    // flags would leave the vehicle coasting at cruise_velocity into obstacles.
+    const auto stop_with_brake = [&]() {
+        stop_autodriving( false );
+        bleed_speed();
+    };
     if( !is_autodriving ) {
         return autodrive_result::abort;
     }
     if( !player_in_control( here, driver ) || skidding ) {
         driver.add_msg_if_player( m_warning, _( "You lose control as the vehicle starts skidding." ) );
-        stop_autodriving( false );
+        stop_with_brake();
         return autodrive_result::abort;
     }
     const tripoint_abs_ms veh_pos = pos_abs();
@@ -1504,38 +2305,120 @@ autodrive_result vehicle::do_autodrive( map &here, Character &driver )
         // path, so the least amount of progress is assumed lost. The adjacency
         // requirement is needed because the nav corridor can only be oriented
         // along a single axis.
+        bool reanchored = false;
         for( std::vector<tripoint_abs_omt>::size_type i = omt_path.size(); i-- > 0; ) {
             const point diff = ( omt_path[i] - veh_omt ).raw().xy();
             if( std::abs( diff.x ) + std::abs( diff.y ) != 1 ) {
                 continue;
             }
             omt_path.resize( i + 1 );
+            reanchored = true;
             break;
+        }
+        if( !reanchored && replan_overmap_path( *this, here, driver ) ) {
+            // the vehicle is off the route entirely (e.g. the overmap path
+            // crossed terrain the road does not follow): take a fresh route
+            // from the current position on the next turn
+            return autodrive_result::ok;
         }
     }
     if( omt_path.empty() ) {
-        stop_autodriving( false );
+        // arrived: kill the cruise so the vehicle slows to a stop instead of
+        // coasting past the destination
+        stop_autodriving( true );
         return autodrive_result::finished;
     }
     if( !active_autodrive_controller ) {
         active_autodrive_controller = std::make_shared<autodrive_controller>( *this, driver );
+        DebugLog( D_INFO, D_GAME ) << "autodrive start: veh omt("
+                                   << veh_omt.xy().x() << "," << veh_omt.xy().y()
+                                   << ") path_len=" << omt_path.size()
+                                   << " front=(" << omt_path.back().xy().x() << ","
+                                   << omt_path.back().xy().y() << ")";
     }
     if( &active_autodrive_controller->get_driver() != &driver ) {
         debugmsg( "Driver changed while auto-driving" );
-        stop_autodriving();
+        stop_with_brake();
         return autodrive_result::abort;
+    }
+    if( &active_autodrive_controller->get_driven_vehicle() != this ) {
+        // The controller holds a reference to the vehicle it was created for.
+        // If it is bound to a different (possibly destroyed) vehicle, using it
+        // would dereference freed memory; rebuild it for this vehicle instead.
+        debugmsg( "Autodrive controller bound to a different vehicle" );
+        active_autodrive_controller =
+            std::make_shared<autodrive_controller>( *this, driver );
+    }
+    // Route-level stall watchdog: count every turn the route is still
+    // active; abort once neither remaining hops nor the OMT distance to
+    // the destination improves for a long window.
+    if( active_autodrive_controller->check_route_progress( veh_omt, omt_path ) ) {
+        driver.add_msg_if_player( m_warning, _( "Can't make progress toward the destination." ) );
+        stop_with_brake();
+        return autodrive_result::abort;
+    }
+    // Periodic global replan: the overmap route is a coarse 4-connected
+    // approximation that never learns where the vehicle actually ended up
+    // (re-anchors onto adjacent OMTs, road detours). Rebuilding it from the
+    // current position -- with road-aware repair -- keeps the corridor
+    // pointed at the real destination instead of a stale staircase.
+    if( ++active_autodrive_controller->turns_since_replan >= 120 ) {
+        active_autodrive_controller->turns_since_replan = 0;
+        replan_overmap_path( *this, here, driver );
     }
     active_autodrive_controller->check_safe_speed( here );
     std::optional<navigation_step> next_step = active_autodrive_controller->compute_next_step( here );
     if( !next_step ) {
-        // message handles pathfinding failure either due to obstacles or inability to see
-        driver.add_msg_if_player( m_warning, _( "Can't see a path forward." ) );
-        stop_autodriving( false );
-        return autodrive_result::abort;
+        // pathfinding failed: the route may lead somewhere the vehicle cannot
+        // actually go; try replanning from the current position once before
+        // giving up
+        const bool replanned = replan_overmap_path( *this, here, driver );
+        if( replanned ) {
+            // A rebuilt overmap route does not tell us where to steer right
+            // now: with no local path the vehicle would keep coasting at
+            // speed straight into whatever made pathfinding fail. Bleed speed
+            // instead and retry next turn with the fresh route; abort if the
+            // failures persist (e.g. a tile-level dead end the overmap
+            // cannot see).
+            bleed_speed();
+            if( ++active_autodrive_controller->consecutive_path_failures < 20 ) {
+                return autodrive_result::ok;
+            }
+        } else {
+            // The overmap route cannot be improved, yet the vehicle may be
+            // trapped at lane level -- e.g. on the wrong carriageway of a
+            // divided highway, where the crossing the route expects only
+            // exists across a median the planner cannot see. Try one
+            // best-effort creep toward the goal before giving up; it only
+            // fires while it keeps reaching new frontiers, so a real dead
+            // end still aborts.
+            active_autodrive_controller->allow_progress_fallback = true;
+            next_step = active_autodrive_controller->compute_next_step( here );
+            active_autodrive_controller->allow_progress_fallback = false;
+        }
+        if( !next_step ) {
+            // message handles pathfinding failure either due to obstacles or inability to see
+            driver.add_msg_if_player( m_warning, _( "Can't see a path forward." ) );
+            const auto_navigation_data &dbg_data = active_autodrive_controller->get_data();
+            const std::string msg = string_format(
+                                        "autodrive abort: veh omt(%d,%d) goal edge dir(%d,%d) "
+                                        "preferred=%d crossing=%d hops=%d speed=%d",
+                                        veh_omt.xy().x(), veh_omt.xy().y(),
+                                        dbg_data.goal_edge_dir.x, dbg_data.goal_edge_dir.y,
+                                        dbg_data.goal_edge_preferred ? 1 : 0,
+                                        dbg_data.goal_edge_crossing ? 1 : 0,
+                                        dbg_data.goal_edge_hops_ahead,
+                                        velocity );
+            add_msg_debug( debugmode::DF_VEHICLE, "%s", msg );
+            DebugLog( D_INFO, D_GAME ) << msg;
+            stop_with_brake();
+            return autodrive_result::abort;
+        }
     }
+    active_autodrive_controller->consecutive_path_failures = 0;
     if( next_step->pos.xy() != veh_pos.xy() ) {
         debugmsg( "compute_next_step returned an invalid result" );
-        stop_autodriving();
+        stop_with_brake();
         return autodrive_result::abort;
     }
     if( next_step->target_speed_tps == 0 && velocity == 0 ) {
@@ -1543,29 +2426,69 @@ autodrive_result vehicle::do_autodrive( map &here, Character &driver )
         return autodrive_result::finished;
     }
     cruise_velocity = next_step->target_speed_tps * VMIPH_PER_TPS;
+    // The path was planned assuming the vehicle covers target_speed_tps tiles
+    // per turn; carrying more speed makes the actual arc wider than the
+    // checked corridor and the vehicle overshoots path nodes, which
+    // invalidates the plan and can leave it stopped off-route. Don't let the
+    // velocity exceed the planned speed for this step.
+    {
+        const int planned_velocity = next_step->target_speed_tps * VMIPH_PER_TPS;
+        if( std::abs( velocity ) > planned_velocity ) {
+            velocity = signum( velocity ) * planned_velocity;
+        }
+    }
+
+    int turn_delta = orientation_diff( next_step->steering_dir, to_orientation( turn_dir ) );
+    // Rotating sweeps the vehicle's occupied zone through intermediate
+    // orientations that the collision check below does not cover; near walls
+    // (e.g. guardrails) a multi-step turn would bash them sideways. Limit the
+    // turn to the prefix whose swept zone stays on drivable tiles and verify
+    // the collision zone for the orientation we will actually end up at.
+    const int rot_clearance = active_autodrive_controller->rotation_clearance(
+                                  here, next_step->steering_dir );
+    if( std::abs( rot_clearance ) < std::abs( turn_delta ) ) {
+        turn_delta = rot_clearance;
+    }
+    const orientation effective_dir = to_orientation( turn_dir ) + turn_delta;
 
     // check for collisions before we steer, since steering may end our turn
     // which would cause the vehicle to move and maybe crash
-    switch( active_autodrive_controller->check_collision_zone( here, next_step->steering_dir ) ) {
+    int hazard_steps = 0;
+    switch( active_autodrive_controller->check_collision_zone( here,
+                effective_dir, hazard_steps ) ) {
         case collision_check_result::no_visibility:
             driver.add_msg_if_player( m_warning, _( "You can't see anything in front of your vehicle!" ) );
-            stop_autodriving();
+            stop_with_brake();
             return autodrive_result::abort;
         case collision_check_result::close_obstacle:
             driver.add_msg_if_player( m_warning, _( "You're about to crash into something!" ) );
-            stop_autodriving( false );
+            stop_with_brake();
             return autodrive_result::abort;
         case collision_check_result::slow_down:
             active_autodrive_controller->reduce_speed();
-            if( cruise_velocity > VMIPH_PER_TPS ) {
-                cruise_velocity = VMIPH_PER_TPS;
+            // The vehicle keeps its current velocity for the rest of this
+            // turn, so merely lowering the planning speed is not enough: it
+            // would still cover the hazard distance and collide. Cap the speed
+            // so the vehicle stops at least one step short of the hazard.
+            {
+                const int safe_tps = std::max( hazard_steps - 1, 0 );
+                const int safe_velocity = safe_tps * VMIPH_PER_TPS;
+                if( velocity > safe_velocity ) {
+                    velocity = safe_velocity;
+                } else if( velocity < -safe_velocity ) {
+                    velocity = -safe_velocity;
+                }
+                if( cruise_velocity > safe_velocity ) {
+                    cruise_velocity = safe_velocity;
+                } else if( cruise_velocity < -safe_velocity ) {
+                    cruise_velocity = -safe_velocity;
+                }
             }
             break;
         case collision_check_result::ok:
             break;
     }
 
-    int turn_delta = orientation_diff( next_step->steering_dir, to_orientation( turn_dir ) );
     // pldrive() does not handle steering multiple times in one call correctly
     // call it multiple times, matching how a player controls the vehicle
     for( int i = 0; i < std::abs( turn_delta ); i++ ) {

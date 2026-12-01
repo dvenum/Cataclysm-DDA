@@ -4,6 +4,7 @@
 
 #include <array>
 #include <bitset>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -460,6 +461,26 @@ class overmapbuffer
                      const std::function<bool( const oter_id & )> &filter );
         pf::simple_path<tripoint_abs_omt> get_travel_path(
             const tripoint_abs_omt &src, const tripoint_abs_omt &dest, const overmap_path_params &params );
+        // Rewrites an overmap path (destination-first, as in
+        // Character::omt_path) so that consecutive OMT hops follow actual road
+        // crossings where the overmap terrain defines them: highway specials
+        // (slant/bend blocks whose 3x3 OMT footprint is only partially covered
+        // by the physical road) and road_* tiles. Hops that would enter an OMT
+        // through an edge its road never reaches -- e.g. the roadless corner
+        // cells of a slant special or edge-to-edge jumps across a bend -- are
+        // rerouted through neighbouring OMTs. Segments without road
+        // information are left unchanged.
+        void repair_travel_path_for_roads( std::vector<tripoint_abs_omt> &path );
+        // Bitmask of offsets along the shared edge of two 4-neighbouring OMTs
+        // where a drivable road crossing exists, derived from static mapgen
+        // layouts (the same data as the edge masks, at sub-OMT resolution).
+        // Bit t corresponds to offset t along the edge (west->east on N/S
+        // edges, north->south on E/W edges).  Returns std::nullopt when either
+        // OMT's road layout is unknown or the hop is not a plain 4-neighbour
+        // same-Z move; a returned mask of 0 means the layouts are known and no
+        // crossing exists.
+        std::optional<uint32_t> road_edge_crossing_mask( const tripoint_abs_omt &u,
+                                     const tripoint_abs_omt &v );
         bool reveal_route( const tripoint_abs_omt &source, const tripoint_abs_omt &dest,
                            int radius = 0, bool road_only = false );
         /**

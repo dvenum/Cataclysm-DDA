@@ -1987,9 +1987,17 @@ static std::vector<tripoint_abs_omt> get_overmap_path_to( const tripoint_abs_omt
     const tripoint_abs_omt start_omt_pos = driving ? player_veh->pos_abs_omt() : player_omt_pos;
     if( dest == player_omt_pos || dest == start_omt_pos ) {
         return {};
-    } else {
-        return overmap_buffer.get_travel_path( start_omt_pos, dest, params ).points;
     }
+    std::vector<tripoint_abs_omt> path =
+        overmap_buffer.get_travel_path( start_omt_pos, dest, params ).points;
+    // The coarse route may hop through OMTs the road never enters (corners
+    // of slant highway specials) or cut across bends edge-to-edge; reroute
+    // those hops along actual road crossings so previews and fresh paths
+    // match what the vehicle will actually drive.
+    if( driving ) {
+        overmap_buffer.repair_travel_path_for_roads( path );
+    }
+    return path;
 }
 
 static bool try_travel_to_destination( avatar &player_character, const tripoint_abs_omt curs,
@@ -2018,6 +2026,13 @@ static bool try_travel_to_destination( avatar &player_character, const tripoint_
         .only_digits( false )
         .query();
         return false;
+    }
+
+    // For driving, the coarse 4-connected route may hop through OMTs the road
+    // never enters (corners of slant highway specials) or cut across bends
+    // edge-to-edge; reroute those hops along actual road crossings.
+    if( driving ) {
+        overmap_buffer.repair_travel_path_for_roads( path );
     }
 
     bool dest_is_curs = curs == dest;

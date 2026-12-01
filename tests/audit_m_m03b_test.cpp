@@ -529,7 +529,7 @@ TEST_CASE( "evt-j08_eating_gives_the_item_as_beta_talker", "[audit][event]" )
     event_catcher events( { event_type::character_eats_item, event_type::character_consumes_item } );
 
     item apple( itype_apple );
-    REQUIRE( u.consume( apple, true ) != trinary::NONE );
+    REQUIRE( u.consume( item_location( &apple ), true ) != trinary::NONE );
 
     const std::vector<caught_event> ate = events.of( event_type::character_eats_item );
     REQUIRE( ate.size() == 1 );

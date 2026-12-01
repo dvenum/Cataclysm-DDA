@@ -5528,20 +5528,20 @@ int basecamp::feed_workers( const std::vector<std::reference_wrapper <Character>
             debugmsg( "Character %s improperly tried to access food stores at camp %s, please report this error.",
                       worker.disp_name(), name );
         }
-        // Never wield the meal: a worker with no free pack space would stow its
-        // weapon to hold it, dropping the weapon on the ground.  If it fits no
-        // pocket it is dropped at its feet and eaten there instead.
-        item_location food_item = worker.i_add( make_fake_food( share.total() ), true, nullptr,
-                                                 nullptr, true, false );
+        item food_item = make_fake_food( share.total() );
+        // The meal lives outside the worker's inventory: adding it to a
+        // pocket and eating it there would spill the container's other
+        // contents via handle_contents_changed.
+        const item_location food_loc( &food_item );
         // Handle allergies and other stuff
         bool query_player = !worker.is_npc();
-        const ret_val<edible_rating> rating = worker.will_eat( *food_item, query_player );
+        const ret_val<edible_rating> rating = worker.will_eat( food_item, query_player );
         switch( rating.value() ) {
             case EDIBLE: {
-                const int kcal = worker.compute_effective_nutrients( *food_item ).kcal();
+                const int kcal = worker.compute_effective_nutrients( food_item ).kcal();
                 // I'd like to use consume_activity_actor here, but our little trick with make_fake_food() requires that the
                 // item be consumed immediately.
-                if( worker.consume( food_item ) == trinary::ALL ) {
+                if( worker.consume( food_loc ) == trinary::ALL ) {
                     worker.update_stomach( calendar::turn, calendar::turn ); //Handles setting hunger appropriately
                     delivered += kcal;
                 } else {

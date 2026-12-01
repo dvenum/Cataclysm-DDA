@@ -2,6 +2,7 @@
 #ifndef CATA_SRC_MUTATION_H
 #define CATA_SRC_MUTATION_H
 
+#include <atomic>
 #include <cstdlib>
 #include <functional>
 #include <map>
@@ -28,6 +29,11 @@ class Character;
 class JsonArray;
 class JsonObject;
 class JsonOut;
+
+// Bumped whenever any character gains or loses a mutation.  Caches whose
+// results depend on mutation state (e.g. monster::attitude) must revalidate
+// against it.
+extern std::atomic<int> mutation_version_counter;
 class JsonValue;
 class Trait_group;
 class item;

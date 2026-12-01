@@ -2155,14 +2155,33 @@ monster_attitude monster::attitude( const Character *u ) const
         attitude_cache.clear();
         attitude_cache_turn = calendar::turn;
     }
+    const int mutation_version = mutation_version_counter.load( std::memory_order_relaxed );
+    const int u_attitude = u->is_npc() ? static_cast<int>( u->get_attitude() ) : -1;
+    const bool u_hallucination = u->is_hallucination();
+    const auto *const u_faction = u->get_faction();
     const auto it = attitude_cache.find( u->getID() );
 
     if( it != attitude_cache.end() && it->second.anger == anger &&
-        it->second.morale == morale && it->second.hp == get_hp() ) {
+        it->second.morale == morale && it->second.hp == get_hp() &&
+        it->second.mutation_version == mutation_version &&
+        it->second.friendly == friendly &&
+        it->second.aggro_character == aggro_character &&
+        it->second.hallucination == hallucination &&
+        it->second.fleeing == static_cast<bool>( effect_cache[FLEEING] ) &&
+        it->second.docile == has_effect( effect_docile ) &&
+        it->second.mfaction == faction &&
+        it->second.u_attitude == u_attitude &&
+        it->second.u_hallucination == u_hallucination &&
+        it->second.u_faction == u_faction ) {
         return it->second.att;
     }
     const monster_attitude res = attitude_uncached( u );
-    attitude_cache[u->getID()] = { res, anger, morale, get_hp() };
+    attitude_cache[u->getID()] = { res, anger, morale, get_hp(), mutation_version,
+                                  friendly, aggro_character, hallucination,
+                                  static_cast<bool>( effect_cache[FLEEING] ),
+                                  has_effect( effect_docile ), faction,
+                                  u_attitude, u_hallucination, u_faction
+                                };
     return res;
 }
 

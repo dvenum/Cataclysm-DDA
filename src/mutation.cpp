@@ -56,6 +56,8 @@
 #include "uistate.h"
 #include "weighted_list.h"
 
+std::atomic<int> mutation_version_counter{0};
+
 static const efftype_id effect_mutation_internal_damage( "mutation_internal_damage" );
 
 static const flag_id json_flag_CANT_HEAL_EVERYONE( "CANT_HEAL_EVERYONE" );
@@ -320,6 +322,7 @@ void Character::set_mutation_unsafe( const trait_id &trait, const mutation_varia
     }
     my_mutations.emplace( trait, trait_data{variant} );
     my_mutations_dirty.emplace( trait, trait_data{variant} );
+    mutation_version_counter.fetch_add( 1, std::memory_order_relaxed );
     if( !trait.obj().enchantments.empty() ) {
         recalculate_enchantment_cache();
     } else {
@@ -374,6 +377,7 @@ void Character::unset_mutation( const trait_id &trait_ )
     }
     const mutation_branch &mut = *trait;
     my_mutations.erase( iter );
+    mutation_version_counter.fetch_add( 1, std::memory_order_relaxed );
     auto exists = find( old_mutation_cache->mutations.begin(), old_mutation_cache->mutations.end(),
                         trait_ );
     if( exists == old_mutation_cache->mutations.end() ) {

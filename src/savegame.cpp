@@ -98,6 +98,19 @@ const int savegame_version = 40;
  * support for backwards compatibility as well.
  */
 int savegame_loading_version = savegame_version;
+int savegame_unserializing = 0;
+
+namespace
+{
+struct unserializing_guard {
+    unserializing_guard() {
+        ++savegame_unserializing;
+    }
+    ~unserializing_guard() {
+        --savegame_unserializing;
+    }
+};
+} // namespace
 
 /*
  * Save to opened character.sav
@@ -271,6 +284,7 @@ void game::unserialize( std::string fin )
 
 void game::unserialize_impl( const JsonObject &data )
 {
+    const unserializing_guard unserializing_guard_instance;
     if( abilities().processing() || execution_combat::attack_in_progress() ) {
         throw JsonError( "Cannot replace a session inside an ability or combat action" );
     }
@@ -1745,6 +1759,7 @@ void game::unserialize_master( const cata_path &file_name, std::istream &fin )
 
 void game::unserialize_master( const JsonValue &jv )
 {
+    const unserializing_guard unserializing_guard_instance;
     // Reset state that has no clear-on-load hook of its own; otherwise a
     // save without the field inherits the previous game's queue.
     get_item_wakeups().clear();
@@ -1803,6 +1818,7 @@ void game::unserialize_dimension_data( const cata_path &file_name, std::istream 
 
 void game::unserialize_dimension_data( const JsonValue &jv )
 {
+    const unserializing_guard unserializing_guard_instance;
     power_networks().clear();
     JsonObject game_json = jv;
     for( JsonMember jsin : game_json ) {

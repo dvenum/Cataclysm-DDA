@@ -389,6 +389,16 @@ class monster : public Creature
             int anger;
             int morale;
             int hp;
+            int mutation_version;
+            int friendly;
+            bool aggro_character;
+            bool hallucination;
+            bool fleeing;
+            bool docile;
+            mfaction_id mfaction;
+            int u_attitude;
+            bool u_hallucination;
+            const class faction *u_faction;
         };
         mutable time_point attitude_cache_turn;
         mutable std::map<character_id, attitude_cache_entry> attitude_cache;

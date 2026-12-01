@@ -1234,8 +1234,10 @@ void item_location::deserialize( const JsonObject &obj )
                     break;
                 }
             }
-            if( !found && idx > -1 && idx < static_cast<int>( parent_contents.size() ) ) {
-                // uid mismatch (e.g. pocket contents lost uids on load): fall back to stored index
+            if( !found && savegame_unserializing > 0 && idx > -1 &&
+                idx < static_cast<int>( parent_contents.size() ) ) {
+                // Save load: nested items can get fresh uids, so the stored uid may not
+                // match; fall back to the stored index in that case only.
                 auto iter = parent_contents.begin();
                 std::advance( iter, idx );
                 found = *iter;

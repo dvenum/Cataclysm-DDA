@@ -44,6 +44,9 @@ extern std::unique_ptr<game> g;
 
 extern const int savegame_version;
 extern int savegame_loading_version;
+// Nonzero while a save file is being unserialized; item_location uid lookups may
+// fall back to stored indices only during this window.
+extern int savegame_unserializing;
 
 class input_context;
 

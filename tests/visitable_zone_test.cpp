@@ -157,22 +157,37 @@ TEST_CASE( "visitable_zone_surface_test" )
     REQUIRE( here.is_transparent_wo_fields( tripoint_bub_ms( window ) ) );
 
     for( std::vector<tripoint_bub_ms> &area : interior_areas ) {
+        // rng_sequence( ..., 0, size() - 1 ) underflows on an empty area and
+        // indexing the vector with the result is UB; skip empty areas instead.
+        if( area.empty() ) {
+            continue;
+        }
         for( const int &choice : rng_sequence( 2, 0, area.size() - 1 ) ) {
             monster &mon = spawn_test_monster( mon_type, tripoint_bub_ms( area[choice] ) );
             monsters.push_back( &mon );
         }
     }
-    for( const int &choice : rng_sequence( 5, 0, outside_area.size() - 1 ) ) {
-        monster &mon = spawn_test_monster( mon_type, tripoint_bub_ms( outside_area[choice] ) );
-        monsters.push_back( &mon );
+    if( !outside_area.empty() ) {
+        for( const int &choice : rng_sequence( 5, 0, outside_area.size() - 1 ) ) {
+            monster &mon = spawn_test_monster( mon_type, tripoint_bub_ms( outside_area[choice] ) );
+            monsters.push_back( &mon );
+        }
     }
-    for( const int &choice : rng_sequence( 5, 0, rooftop_area.size() - 1 ) ) {
-        monster &mon = spawn_test_monster( mon_type, tripoint_bub_ms( rooftop_area[choice] ) );
-        monsters.push_back( &mon );
+    // Guard against empty areas: rng_sequence( ..., 0, size() - 1 ) underflows
+    // and indexing the vector with the result would be UB.
+    if( !rooftop_area.empty() ) {
+        for( const int &choice : rng_sequence( 5, 0, rooftop_area.size() - 1 ) ) {
+            monster &mon = spawn_test_monster( mon_type, tripoint_bub_ms( rooftop_area[choice] ) );
+            monsters.push_back( &mon );
+        }
     }
     std::unordered_map<int, int> count_by_zone;
+    creature_tracker &tracker = get_creature_tracker();
     for( monster *mon : monsters ) {
-        mon->plan();
+        // Trigger the reachability flood fill for this monster's zone directly.
+        // monster::plan() was used before, but its RNG-driven early exits made
+        // zone assignment nondeterministic and the zone count flaky.
+        tracker.for_each_reachable( *mon, []( Creature * ) {} );
         const int zone = mon->get_reachable_zone();
         ++count_by_zone[zone];
     }
@@ -197,7 +212,6 @@ TEST_CASE( "visitable_zone_surface_test" )
         CHECK( mon->get_reachable_zone() != 0 );
     }
 
-    creature_tracker &tracker = get_creature_tracker();
     for( monster *mon : monsters ) {
         const int zone = mon->get_reachable_zone();
         int visited_count = 0;

@@ -1146,12 +1146,14 @@ item_location::operator bool() const
 
 item &item_location::operator*()
 {
-    return *ptr->target();
+    item *const target = ptr->target();
+    return target ? *target : null_item_reference();
 }
 
 const item &item_location::operator*() const
 {
-    return *ptr->target();
+    item *const target = ptr->target();
+    return target ? *target : null_item_reference();
 }
 
 item *item_location::operator->()

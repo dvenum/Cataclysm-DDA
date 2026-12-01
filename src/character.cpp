@@ -2533,6 +2533,7 @@ void Character::recalc_sight_limits()
 {
     sight_max = 9999;
     vision_mode_cache.reset();
+    vision_threshold_cache.reset();
     const bool in_light = get_map().ambient_light_at( pos_bub() ) > LIGHT_AMBIENT_LIT;
     bool in_shell = has_active_mutation( trait_SHELL2 ) ||
                     has_active_mutation( trait_SHELL3 );
@@ -5362,6 +5363,7 @@ static bool body_matches_target( const Character &who )
 void Character::recalculate_enchantment_cache()
 {
     enchantment_cache->clear();
+    vision_threshold_cache.reset();
 
     cache_visit_items_with( "is_relic", &item::is_relic, [this]( const item_location & it ) {
         for( const enchant_cache &ench : it->get_proc_enchantments() ) {

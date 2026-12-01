@@ -7346,7 +7346,10 @@ bool craft_activity_actor::unattended_craft_step( player_activity &act, Characte
             * turn would re-run the reservation pipeline per turn.
             * do_something/set_timer rely on the periodic env_check wakeup at 1-minute cadence
             * since no actor runs for those modes. */
-        if( craft_item->get_pause_started_at() == calendar::before_time_starts ) {
+        const bool env_check_due = craft_item->get_env_check_at() == calendar::before_time_starts ||
+                                   calendar::turn >= craft_item->get_env_check_at();
+        if( env_check_due &&
+            craft_item->get_pause_started_at() == calendar::before_time_starts ) {
             craft_actualize_scheduled( *craft_item, item_wakeup_kind::env_check,
                                        calendar::turn, craft_item );
         }

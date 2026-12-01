@@ -1710,11 +1710,6 @@ conditional_t::func f_near_om_location( const JsonObject &jo, std::string_view m
         const bool faction_camp_any = location_value == "FACTION_CAMP_ANY";
         const bool faction_camp_start = location_value == "FACTION_CAMP_START";
 
-        // Mapgen arguments depend on omt_pos, not curr_pos, and are only used
-        // for FACTION_CAMP_START.
-        const std::optional<mapgen_arguments> *maybe_args =
-            faction_camp_start ? overmap_buffer.mapgen_args( omt_pos ) : nullptr;
-
         for( const tripoint_abs_omt &curr_pos : points_in_radius( omt_pos, radius ) ) {
             const oter_id &omt_ter = overmap_buffer.ter( curr_pos );
 
@@ -1732,10 +1727,15 @@ conditional_t::func f_near_om_location( const JsonObject &jo, std::string_view m
                 continue;
             }
 
-            if( faction_camp_start &&
-                !recipe_group::get_recipes_by_id( "all_faction_base_types",
-                                                  omt_ter, maybe_args ).empty() ) {
-                return true;
+            if( faction_camp_start ) {
+                // each tile is judged by its own mapgen arguments: a camp start recipe may
+                // depend on them (e.g. the shelter layout), and the talker's tile has none
+                const std::optional<mapgen_arguments> *tile_args =
+                    overmap_buffer.mapgen_args( curr_pos );
+                if( !recipe_group::get_recipes_by_id( "all_faction_base_types",
+                                                      omt_ter, tile_args ).empty() ) {
+                    return true;
+                }
             }
 
             if( oter_no_dir_or_connections( omt_ter ) == location_value ) {

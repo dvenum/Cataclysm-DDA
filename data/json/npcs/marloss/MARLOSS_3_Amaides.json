@@ -244,6 +244,32 @@
   },
   {
     "type": "talk_topic",
+    "id": "TALK_MARLOSS_EVAN_AMAIDES_SETTLE",
+    "dynamic_line": {
+      "math": [ "time_since('cataclysm', 'unit':'days') <= 80" ],
+      "yes": "Well, we had to go somewhere, didn't we?  Everywhere else was either dead or crawling with freaks.  My friends here took us in, and once Carol started recovering, there was really nowhere else I'd rather be.  It's quiet, it's safe, and nobody asks too many questions.",
+      "no": "We just… stayed.  Seemed safer than wandering around out there.  Carol's finally mending, and I've got people I can actually rely on.  Why would I ever want to leave?"
+    },
+    "responses": [
+      { "text": "<done_conversation_section>", "topic": "TALK_NONE" },
+      { "text": "<end_talking_leave>  Bye, Amaides.", "topic": "TALK_DONE" }
+    ]
+  },
+  {
+    "type": "talk_topic",
+    "id": "TALK_MARLOSS_EVAN_AMAIDES_SITUATION",
+    "dynamic_line": {
+      "math": [ "time_since('cataclysm', 'unit':'days') <= 80" ],
+      "yes": "Things are… settling in, I'd say.  Carol's gaining her strength back, everyone's got their chores, and the Marloss watches over us.  Not a lot happens here, but that's rather the point, isn't it?",
+      "no": "We keep to ourselves mostly.  Carol sleeps a lot still, but she's getting better every day.  The others keep the place running, and I just try to be useful where I can.  It's peaceful, in a grim sort of way."
+    },
+    "responses": [
+      { "text": "<done_conversation_section>", "topic": "TALK_NONE" },
+      { "text": "<end_talking_leave>  Bye, Amaides.", "topic": "TALK_DONE" }
+    ]
+  },
+  {
+    "type": "talk_topic",
     "id": "TALK_MARLOSS_EVAN_AMAIDES_OtherEvangelists",
     "dynamic_line": {
       "math": [ "time_since('cataclysm', 'unit':'days') <= 80" ],

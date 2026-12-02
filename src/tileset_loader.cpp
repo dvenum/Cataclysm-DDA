@@ -506,8 +506,11 @@ atlas_upload_interrupt tileset_cache::loader::load( const std::string &tileset_i
     }
 
     if( !ts.find_tile_type( terrain ? "unknown_terrain" : "unknown" ) ) {
-        dbg( D_ERROR ) << "The tileset you're using has no '" << ( terrain ? "unknown_terrain" : "unknown" )
-                       << "' tile defined!";
+        // D_WARNING, not D_ERROR: a missing fallback tile is a tileset data
+        // issue, not a crash-worthy fault, and D_ERROR would trigger the
+        // multi-second addr2line backtrace on every launch.
+        dbg( D_WARNING ) << "The tileset you're using has no '" << ( terrain ? "unknown_terrain" : "unknown" )
+                         << "' tile defined!";
     }
 
     // When the tileset lacks ITEM_HIGHLIGHT, reserve the next free slot for

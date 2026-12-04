@@ -148,6 +148,9 @@ std::optional<int> foodperson( Character *, item_location &, const tripoint_bub_
 std::optional<int> foodperson_voice( Character *, item_location &, const tripoint_bub_ms & );
 std::optional<int> gasmask( Character *, item_location &, const tripoint_bub_ms & );
 std::optional<int> gasmask_activate( Character *, item_location &, const tripoint_bub_ms & );
+// JSON parameters: "charges_per_pulse" (default 50), "turns_per_pulse" (default 10 s)
+std::optional<int> gas_transfer( Character *, item_location &, const tripoint_bub_ms &,
+                                 const iuse_params &params = iuse_params() );
 std::optional<int> geiger( Character *, item_location &it, const tripoint_bub_ms & );
 std::optional<int> geiger_active( Character *, item_location &it, const tripoint_bub_ms & );
 std::optional<int> granade_act( Character *, item_location &it, const tripoint_bub_ms & );

@@ -4022,6 +4022,98 @@ std::optional<int> iuse::hand_crank( Character *p, item_location &it, const trip
     return 0;
 }
 
+namespace {
+// First ammo item held directly in a MAGAZINE pocket of `container`.
+item *first_ammo_in_magazine_pockets( item &container )
+{
+    for( item_pocket *pocket : container.get_pockets( []( const item_pocket &p ) {
+        return p.is_type( pocket_type::MAGAZINE );
+    } ) ) {
+        for( item *cit : pocket->all_items_top() ) {
+            if( cit->is_ammo() ) {
+                return cit;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// Room left for `at` in `container`'s MAGAZINE pockets; pockets holding a
+// different ammo type report 0 via item_pocket::remaining_ammo_capacity.
+int magazine_room_for( item &container, const ammotype &at )
+{
+    int room = 0;
+    for( item_pocket *pocket : container.get_pockets( []( const item_pocket &p ) {
+        return p.is_type( pocket_type::MAGAZINE );
+    } ) ) {
+        room += pocket->remaining_ammo_capacity( at );
+    }
+    return room;
+}
+} // namespace
+
+std::optional<int> iuse::gas_transfer( Character *p, item_location &it, const tripoint_bub_ms &,
+                                       const iuse_params &params )
+{
+    if( p->is_npc() ) {
+        // Long action
+        return std::nullopt;
+    }
+    if( p->get_sleepiness() >= sleepiness_levels::DEAD_TIRED ) {
+        p->add_msg_if_player( m_info, _( "You're too exhausted to keep pumping." ) );
+        return std::nullopt;
+    }
+
+    const auto gas_tank = []( const item &candidate ) {
+        return candidate.has_flag( flag_GAS_TANK );
+    };
+
+    item_location source = game_menus::inv::titled_filter_menu( gas_tank, *p,
+                        _( "Pump gas from which tank?" ), -1,
+                        _( "You don't have any gas tanks." ) );
+    if( !source ) {
+        return std::nullopt;
+    }
+    item *src_ammo = first_ammo_in_magazine_pockets( *source );
+    if( src_ammo == nullptr || src_ammo->charges <= 0 ) {
+        p->add_msg_if_player( m_info, _( "That tank is empty." ) );
+        return std::nullopt;
+    }
+    const ammotype at = src_ammo->ammo_type();
+
+    item_location dest = game_menus::inv::titled_filter_menu( gas_tank, *p,
+                       _( "Pump gas into which tank?" ), -1,
+                       _( "You don't have any other gas tanks." ) );
+    if( !dest ) {
+        return std::nullopt;
+    }
+    if( dest == source ) {
+        p->add_msg_if_player( m_info, _( "That's the same tank." ) );
+        return std::nullopt;
+    }
+
+    if( magazine_room_for( *dest, at ) <= 0 ) {
+        item *dst_ammo = first_ammo_in_magazine_pockets( *dest );
+        if( dst_ammo != nullptr && dst_ammo->ammo_type() != at ) {
+            p->add_msg_if_player( m_bad, _( "That tank already contains %s." ),
+                                  dst_ammo->tname() );
+        } else {
+            p->add_msg_if_player( m_info, _( "That tank can't hold any more %s." ),
+                                  src_ammo->tname() );
+        }
+        return std::nullopt;
+    }
+
+    const int turns_per_pulse = to_turns<int>( params.get_duration( "turns_per_pulse", 10_seconds ) );
+    if( turns_per_pulse <= 0 ) {
+        debugmsg( "GAS_TRANSFER: turns_per_pulse must be positive" );
+        return std::nullopt;
+    }
+    p->assign_activity( gas_transfer_activity_actor( it, source, dest,
+                      params.get_int( "charges_per_pulse", 50 ), turns_per_pulse ) );
+    return 0;
+}
+
 std::optional<int> iuse::vibe( Character *p, item_location &it, const tripoint_bub_ms & )
 {
     if( p->is_npc() ) {

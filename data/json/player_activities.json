@@ -444,6 +444,15 @@
     "based_on": "time"
   },
   {
+    "id": "ACT_GAS_TRANSFER",
+    "type": "activity_type",
+    "activity_level": "MODERATE_EXERCISE",
+    "verb": "pumping",
+    "rooted": true,
+    "based_on": "time",
+    "can_resume": false
+  },
+  {
     "id": "ACT_HEATING",
     "type": "activity_type",
     "activity_level": "NO_EXERCISE",

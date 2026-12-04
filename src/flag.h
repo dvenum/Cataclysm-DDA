@@ -201,6 +201,7 @@ extern const flag_id flag_FROZEN;
 extern const flag_id flag_FUNGAL_VECTOR;
 extern const flag_id flag_GAS_DISCOUNT;
 extern const flag_id flag_GAS_PROOF;
+extern const flag_id flag_GAS_TANK;
 extern const flag_id flag_GENE_TECH;
 extern const flag_id flag_GIBBED;
 extern const flag_id flag_GNV_EFFECT;

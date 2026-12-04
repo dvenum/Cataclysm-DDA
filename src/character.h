@@ -1040,7 +1040,7 @@ class Character : public Creature, public visitable
         void update_cached_mutations();
         /** Adds this specific wound to bodypart. 'force' bypasses all conditional checks and applies the wound directly */
         void apply_wound( bodypart_id bp, wound_type_id wd, dealt_damage_instance &ddi );
-        void apply_wound( bodypart_id bp, wound wd, dealt_damage_instance &ddi );
+        void apply_wound( bodypart_id bp, const wound &wd, dealt_damage_instance &ddi );
         /** Adds a new wound of this type to the body part, holding back @p hp_damage HP (u_add_wound) */
         void add_wound( const bodypart_id &bp, wound_type_id wd, int hp_damage );
         /** Removes every wound of this type from the body part, as treated (not healed) */
@@ -1423,7 +1423,9 @@ class Character : public Creature, public visitable
         void calc_all_parts_hp( float hp_mod = 0.0, float hp_adjust = 0.0, int str_max = 0,
                                 int dex_max = 0, int per_max = 0, int int_max = 0, int healthy_mod = 0,
                                 int fat_to_max_hp = 0 );
-
+        float mod_wounds( float dt_seconds, const wound_timer_filter &filter,
+                          int max_targets = 0,
+                          const std::optional<std::vector<bodypart_id>> &bp = std::nullopt );
         /** Returns true if the player has stealthy movement */
         bool is_stealthy() const;
         /** Returns true if the current martial art works with the player's current weapon */

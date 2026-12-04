@@ -1773,7 +1773,8 @@ bool construct::check_deconstruct( const tripoint_bub_ms &p )
     }
     // terrain can only be deconstructed when there is no furniture in the way, and
     // done_deconstruct only takes terrain apart that says what it leaves behind
-    return !!here.ter( p ).obj().deconstruct;
+    return !!here.ter( p ).obj().deconstruct ||
+           ( !here.ter( p ).obj().base_item.is_null() && !here.ter( p ).obj().has_flag( "NO_DECONSTRUCT" ) );
 }
 
 bool construct::check_up_OK( const tripoint_bub_ms & )

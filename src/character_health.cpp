@@ -1279,10 +1279,12 @@ void Character::regen( int rate_multiplier )
         if( healing_apply > 0 ) {
             for( const bodypart_id &healed_part : get_all_body_parts() ) {
                 int hp_max = get_part_hp_max( healed_part );
+                float wound_dmg = 0.f;
 
                 for( const wound &wd : get_part( healed_part )->get_wounds() ) {
-                    hp_max -= wd.get_hp_damage();
+                    wound_dmg += wd.get_hp_damage();
                 }
+                hp_max -= static_cast<int>( std::lround( wound_dmg ) );
 
                 int part_healing = std::min( healing_apply, hp_max - get_part_hp_cur( healed_part ) );
                 if( part_healing > 0 ) {
@@ -1307,12 +1309,14 @@ void Character::regen( int rate_multiplier )
         float healing = healing_rate_medicine( rest, bp ) * to_turns<int>( 5_minutes );
 
         int hp_max = get_part_hp_max( bp );
+        float wound_dmg = 0.f;
         for( const wound &wd : get_part( bp )->get_wounds() ) {
-            hp_max -= wd.get_hp_damage();
+            wound_dmg += wd.get_hp_damage();
         }
+        hp_max -= static_cast<int>( std::lround( wound_dmg ) );
         // Not below 0: above the wounds' cap (after a bandage, say) this would take HP away
-        int healing_apply = std::max( 0, std::min( roll_remainder( healing ),
-                                      hp_max - get_part_hp_cur( bp ) ) );
+        int healing_apply = std::max( 0, static_cast<int>( std::min( roll_remainder( healing ),
+                                              hp_max - get_part_hp_cur( bp ) ) ) );
         mod_part_healed_total( bp, healing_apply );
         heal( bp, healing_apply );
         if( get_part_damage_bandaged( bp ) > 0 ) {
@@ -2743,7 +2747,7 @@ void Character::apply_wound( bodypart_id bp, wound_type_id wd, dealt_damage_inst
     apply_wound( bp, wound( wd, this, bp.id(), ddi ), ddi );
 }
 
-void Character::apply_wound( bodypart_id bp, wound wd, dealt_damage_instance &ddi )
+void Character::apply_wound( bodypart_id bp, const wound &wd, dealt_damage_instance &ddi )
 {
     // Nothing on a part the body doesn't have (an EOC of an earlier wound event may remove one)
     const auto body_bp = body.find( bp.id() );

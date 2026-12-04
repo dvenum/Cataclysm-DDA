@@ -4,6 +4,8 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <iterator>
 #include <list>
@@ -11,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -62,6 +65,7 @@
 #include "npctalk.h"
 #include "npctrade.h"
 #include "output.h"
+#include "path_info.h"
 #include "pimpl.h"
 #include "player_activity.h"
 #include "point.h"
@@ -2200,27 +2204,57 @@ std::optional<character_portrait_id> json_talk_topic::get_portrait_override() co
     return portrait_override;
 }
 
+namespace
+{
+// EOC-J03: a response gated by a condition may legitimately lead to a JSON object
+// (talk topic, skill, ...) that only exists in a mod which isn't loaded.  Before
+// reporting such a reference, look for the id in the mod sources on disk.
+bool audit_mods_define( std::string_view type, const std::string &id )
+{
+    const std::string needle = "\"" + id + "\"";
+    const std::string type_needle = "\"" + std::string( type ) + "\"";
+    for( const cata_path &dir : { PATH_INFO::moddir(), PATH_INFO::user_moddir_path() } ) {
+        std::error_code ec;
+        const std::filesystem::path root = dir.get_unrelative_path();
+        if( !std::filesystem::exists( root, ec ) ) {
+            continue;
+        }
+        for( const auto &entry : std::filesystem::recursive_directory_iterator( root, ec ) ) {
+            if( ec || !entry.is_regular_file() || entry.path().extension() != ".json" ) {
+                continue;
+            }
+            std::ifstream in( entry.path() );
+            const std::string text{ std::istreambuf_iterator<char>( in ),
+                                    std::istreambuf_iterator<char>() };
+            if( text.find( type_needle ) != std::string::npos &&
+                text.find( needle ) != std::string::npos ) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+} // namespace
+
 void json_talk_topic::check_consistency( const std::string &id ) const
 {
     // EOC-J03: every topic a response leads to exists, and a skill check's skill.
-    // Responses gated by a condition are skipped: they may legitimately point at
-    // topics provided by mods that aren't loaded (the condition keeps them hidden).
-    const auto check_response = [&id]( const json_talk_response & r ) {
-        if( r.has_condition() ) {
-            return;
-        }
+    const auto check_response = [&id]( const json_talk_response &r ) {
         const talk_response &resp = r.get_actual_response();
         const std::string text = resp.truetext.translated();
+        const bool gated = r.has_condition();
         for( const std::string *topic : {
                  &resp.success.next_topic.id, &resp.failure.next_topic.id, &r.get_failure_topic()
              } ) {
-            if( !topic->empty() && !talk_topic_all::talk_topic_exists( *topic ) ) {
+            if( !topic->empty() && !talk_topic_all::talk_topic_exists( *topic ) &&
+                !( gated && audit_mods_define( "talk_topic", *topic ) ) ) {
                 debugmsg( R"(Talk topic "%s": the response "%s" leads to talk topic "%s", which )"
                           "does not exist", id, text, *topic );
             }
         }
         if( resp.trial.type == TALK_TRIAL_SKILL_CHECK &&
-            !skill_id( resp.trial.skill_required ).is_valid() ) {
+            !skill_id( resp.trial.skill_required ).is_valid() &&
+            !( gated && audit_mods_define( "skill", resp.trial.skill_required ) ) ) {
             debugmsg( R"(Talk topic "%s": the response "%s" checks the skill "%s", which does not )"
                       "exist", id, text, resp.trial.skill_required );
         }

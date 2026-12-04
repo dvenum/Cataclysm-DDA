@@ -275,7 +275,7 @@ void setup_band_scene( autodrive_scene &scene, const bool wide )
 
 } // namespace
 
-TEST_CASE( "vehicle autodrive follows highway band", "[vehicle][autodrive]" )
+TEST_CASE( "vehicle_autodrive_follows_highway_band", "[vehicle][autodrive]" )
 {
     // vehicle steering has random elements (oversteer, fumbled controls);
     // fix the seed so the run is reproducible. Seed 3 makes the pre-fix
@@ -369,7 +369,7 @@ static bool on_fence_apron( const int x, const int y )
     return x >= 90 && x <= 116 && std::abs( x - 4 * y + 184 ) <= 34;
 }
 
-TEST_CASE( "vehicle autodrive does not ram a fence across the road",
+TEST_CASE( "vehicle_autodrive_does_not_ram_a_fence_across_the_road",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -436,7 +436,7 @@ TEST_CASE( "vehicle autodrive does not ram a fence across the road",
     CHECK( veh_x <= fence_x + 1 );
 }
 
-TEST_CASE( "vehicle autodrive turns around when destination is behind",
+TEST_CASE( "vehicle_autodrive_turns_around_when_destination_is_behind",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -472,7 +472,7 @@ TEST_CASE( "vehicle autodrive turns around when destination is behind",
     CHECK( ovp->vehicle().pos_abs().x() < start_abs.x() - 24 );
 }
 
-TEST_CASE( "vehicle autodrive does not overshoot the destination",
+TEST_CASE( "vehicle_autodrive_does_not_overshoot_the_destination",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -509,7 +509,7 @@ TEST_CASE( "vehicle autodrive does not overshoot the destination",
     CHECK( rl_dist( end_omt.xy(), dest_omt.xy() ) <= 1 );
 }
 
-TEST_CASE( "vehicle autodrive reaches greedy speed on open ground",
+TEST_CASE( "vehicle_autodrive_reaches_greedy_speed_on_open_ground",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -542,7 +542,7 @@ TEST_CASE( "vehicle autodrive reaches greedy speed on open ground",
     CHECK( scene.max_vel >= 2800 );
 }
 
-TEST_CASE( "vehicle autodrive negotiates a gap in a fence line",
+TEST_CASE( "vehicle_autodrive_negotiates_a_gap_in_a_fence_line",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -709,7 +709,7 @@ std::vector<tripoint_abs_omt> arc_omt_path( const int rdx, const int rdy )
 
 } // namespace
 
-TEST_CASE( "vehicle autodrive follows a curved highway with guardrails",
+TEST_CASE( "vehicle_autodrive_follows_a_curved_highway_with_guardrails",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -833,7 +833,7 @@ TEST_CASE( "vehicle autodrive follows a curved highway with guardrails",
     CHECK( damaged_rails == 0 );
 }
 
-TEST_CASE( "autodrive overmap path repair avoids roadless highway cells",
+TEST_CASE( "autodrive_overmap_path_repair_avoids_roadless_highway_cells",
           "[vehicle][autodrive]" )
 {
     // Reproduces the real-save failure mode: the coarse 4-connected overmap
@@ -892,7 +892,7 @@ TEST_CASE( "autodrive overmap path repair avoids roadless highway cells",
     CHECK( clean == clean_before );
 }
 
-TEST_CASE( "autodrive overmap path repair avoids cloverleaf infield cells",
+TEST_CASE( "autodrive_overmap_path_repair_avoids_cloverleaf_infield_cells",
           "[vehicle][autodrive]" )
 {
     // Same failure mode inside a Highway Clover Leaf interchange: the four
@@ -939,7 +939,7 @@ TEST_CASE( "autodrive overmap path repair avoids cloverleaf infield cells",
     CHECK( path.back() == next_hop );
 }
 
-TEST_CASE( "autodrive overmap path repair follows bend special edge masks",
+TEST_CASE( "autodrive_overmap_path_repair_follows_bend_special_edge_masks",
           "[vehicle][autodrive]" )
 {
     // A straight eastbound route cutting through a Highway Bend block hits
@@ -1004,7 +1004,7 @@ TEST_CASE( "autodrive overmap path repair follows bend special edge masks",
     CHECK( path.back() == next_hop );
 }
 
-TEST_CASE( "autodrive overmap path repair follows a real slant chain",
+TEST_CASE( "autodrive_overmap_path_repair_follows_a_real_slant_chain",
           "[vehicle][autodrive]" )
 {
     // Real save geometry (overmap o.0.1, layer z=0): ten chained
@@ -1061,7 +1061,7 @@ TEST_CASE( "autodrive overmap path repair follows a real slant chain",
     CHECK( path.back() == north_end );
 }
 
-TEST_CASE( "autodrive road edge crossing mask reports exact port positions",
+TEST_CASE( "autodrive_road_edge_crossing_mask_reports_exact_port_positions",
           "[vehicle][autodrive]" )
 {
     // road_edge_crossing_mask decodes the per-edge crossing bitmasks from
@@ -1867,7 +1867,7 @@ const std::vector<std::string> &saut_highway_dest_rows()
 
 } // namespace
 
-TEST_CASE( "vehicle autodrive on real dual carriageway bend",
+TEST_CASE( "vehicle_autodrive_on_real_dual_carriageway_bend",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -2028,7 +2028,7 @@ TEST_CASE( "vehicle autodrive on real dual carriageway bend",
 }
 
 
-TEST_CASE( "vehicle autodrive on real South-save highway, left side NE-bound",
+TEST_CASE( "vehicle_autodrive_on_real_South-save_highway_left_side_NE-bound",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -2195,7 +2195,7 @@ TEST_CASE( "vehicle autodrive on real South-save highway, left side NE-bound",
 }
 
 
-TEST_CASE( "vehicle manual cruise on real South-save highway left side",
+TEST_CASE( "vehicle_manual_cruise_on_real_South-save_highway_left_side",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -2510,7 +2510,7 @@ TEST_CASE( "vehicle manual cruise on real South-save highway left side",
 }
 
 
-TEST_CASE( "vehicle autodrive on real South-save highway mid-bend",
+TEST_CASE( "vehicle_autodrive_on_real_South-save_highway_mid-bend",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -2669,7 +2669,7 @@ TEST_CASE( "vehicle autodrive on real South-save highway mid-bend",
 }
 
 
-TEST_CASE( "vehicle autodrive on real South-save highway merge section",
+TEST_CASE( "vehicle_autodrive_on_real_South-save_highway_merge_section",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -2827,7 +2827,7 @@ TEST_CASE( "vehicle autodrive on real South-save highway merge section",
 }
 
 
-TEST_CASE( "vehicle autodrive on real South-save highway destination lot",
+TEST_CASE( "vehicle_autodrive_on_real_South-save_highway_destination_lot",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -3057,7 +3057,7 @@ static const char *const saut_corridor[37][19] = {
     { "forest_thick", "forest_thick", "forest_thick", "hw_road_north", "hw_road_south", "forest_thick", "forest_thick", "stream_north", "forest", "field", "field", "field", "field", "field", "field", "field", "field", "field", "field" },
 };
 
-TEST_CASE( "vehicle autodrive completes the real South-save route",
+TEST_CASE( "vehicle_autodrive_completes_the_real_South-save_route",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -3218,7 +3218,7 @@ TEST_CASE( "vehicle autodrive completes the real South-save route",
 // is kept verbatim, destination-first: front() = (43,213), back() =
 // (53,184). Starting autodrive here used to fail immediately with "no path
 // ahead".
-TEST_CASE( "vehicle autodrive completes the real South-save reverse route",
+TEST_CASE( "vehicle_autodrive_completes_the_real_South-save_reverse_route",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -3426,7 +3426,7 @@ std::vector<tripoint_abs_omt> corner_omt_path( map &here, const tripoint_bub_ms 
 
 // Open-ground pathing: an L-shaped route east then north, clamped so every
 // hop stays well inside the 144-tile painted world (omt x/y <= 4).
-TEST_CASE( "vehicle autodrive drives across open field offroad",
+TEST_CASE( "vehicle_autodrive_drives_across_open_field_offroad",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -3474,7 +3474,7 @@ TEST_CASE( "vehicle autodrive drives across open field offroad",
     CHECK( progress >= 25 );
 }
 
-TEST_CASE( "vehicle autodrive stays inside a forest corridor",
+TEST_CASE( "vehicle_autodrive_stays_inside_a_forest_corridor",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -3537,7 +3537,7 @@ TEST_CASE( "vehicle autodrive stays inside a forest corridor",
 // path actually runs to the rails. Guards against the "gradual drift into
 // the barrier" failure where the A* treats any technically-valid tile the
 // same and the executed path scrapes the wall.
-TEST_CASE( "vehicle autodrive holds the center of a guarded highway",
+TEST_CASE( "vehicle_autodrive_holds_the_center_of_a_guarded_highway",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -3666,7 +3666,7 @@ TEST_CASE( "vehicle autodrive holds the center of a guarded highway",
 // A rockfall blocking the middle lanes of a guarded highway: the
 // planner must detour through the open lane without leaving the pavement
 // or touching the rails.
-TEST_CASE( "vehicle autodrive detours around rockfall on the highway",
+TEST_CASE( "vehicle_autodrive_detours_around_rockfall_on_the_highway",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -3808,7 +3808,7 @@ TEST_CASE( "vehicle autodrive detours around rockfall on the highway",
 // overmap route: the coarse path knows nothing about the weave, so the
 // local planner must hold the pavement through repeated lane changes.
 // Water beyond the guardrails makes cutting across the infield fatal.
-TEST_CASE( "vehicle autodrive follows a weaving road",
+TEST_CASE( "vehicle_autodrive_follows_a_weaving_road",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -3943,7 +3943,7 @@ TEST_CASE( "vehicle autodrive follows a weaving road",
 // Tight chicane: same guarded corridor as the weaving road but with a
 // ~40 tile period, so the centerline slope reaches ~32 degrees. The car
 // must make repeated discrete lane changes instead of drifting.
-TEST_CASE( "vehicle autodrive follows a chicane road",
+TEST_CASE( "vehicle_autodrive_follows_a_chicane_road",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -4069,7 +4069,7 @@ TEST_CASE( "vehicle autodrive follows a chicane road",
 // Sharp 90-degree corner: a paved L-shaped road (13 tiles of pavement per
 // arm, guardrails, water outside) forces a real turn at speed instead of a
 // gradual arc. The overmap route turns with it via corner_omt_path.
-TEST_CASE( "vehicle autodrive negotiates a paved 90 degree corner",
+TEST_CASE( "vehicle_autodrive_negotiates_a_paved_90_degree_corner",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );
@@ -4237,7 +4237,7 @@ TEST_CASE( "vehicle autodrive negotiates a paved 90 degree corner",
     CHECK( min_corner_vel * 2 <= max_straight_vel );
 }
 
-TEST_CASE( "vehicle autodrive does not hit a monster blocking the road",
+TEST_CASE( "vehicle_autodrive_does_not_hit_a_monster_blocking_the_road",
            "[vehicle][autodrive]" )
 {
     rng_set_engine_seed( 3 );

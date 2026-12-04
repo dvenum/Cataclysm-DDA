@@ -2202,8 +2202,13 @@ std::optional<character_portrait_id> json_talk_topic::get_portrait_override() co
 
 void json_talk_topic::check_consistency( const std::string &id ) const
 {
-    // EOC-J03: every topic a response leads to exists, and a skill check's skill
+    // EOC-J03: every topic a response leads to exists, and a skill check's skill.
+    // Responses gated by a condition are skipped: they may legitimately point at
+    // topics provided by mods that aren't loaded (the condition keeps them hidden).
     const auto check_response = [&id]( const json_talk_response & r ) {
+        if( r.has_condition() ) {
+            return;
+        }
         const talk_response &resp = r.get_actual_response();
         const std::string text = resp.truetext.translated();
         for( const std::string *topic : {

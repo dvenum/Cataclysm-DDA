@@ -23,7 +23,7 @@
     "description": "HLTH-J04: heals in 3 seconds.",
     "//": "No body part carries MEND_ALL, so hits never roll for it; tests add it directly.",
     "whitelist_bp_with_flag": [ "MEND_ALL" ],
-    "healing_time": [ "3 seconds", "3 seconds" ]
+    "progress_timer": [ { "time": [ "3 seconds", "3 seconds" ], "flags": [ "MAIN_TIMER", "NATURAL_HEALING" ] } ]
   },
   {
     "id": "audit_m15a_worsens",
@@ -31,8 +31,10 @@
     "name": { "str_sp": "audit m15a worsening wound" },
     "description": "HLTH-J04: becomes audit_m15a_worse after 5 seconds.",
     "whitelist_bp_with_flag": [ "MEND_ALL" ],
-    "healing_time": [ "10 days", "10 days" ],
-    "progress_timer": { "id": "audit_m15a_worse", "time": [ "5 seconds", "5 seconds" ], "message": "The wound on your %s got worse." }
+    "progress_timer": [
+      { "time": [ "5 seconds", "5 seconds" ], "to_wound": "audit_m15a_worse", "message": "The wound on your %s got worse." },
+      { "time": [ "10 days", "10 days" ], "flags": [ "MAIN_TIMER", "NATURAL_HEALING" ] }
+    ]
   },
   {
     "id": "audit_m15a_worse",
@@ -40,7 +42,7 @@
     "name": { "str_sp": "audit m15a worse wound" },
     "description": "HLTH-J04: what audit_m15a_worsens becomes.",
     "whitelist_bp_with_flag": [ "MEND_ALL" ],
-    "healing_time": [ "10 days", "10 days" ]
+    "progress_timer": [ { "time": [ "10 days", "10 days" ], "flags": [ "MAIN_TIMER", "NATURAL_HEALING" ] } ]
   },
   {
     "id": "audit_m15a_slow",
@@ -48,7 +50,7 @@
     "name": { "str_sp": "audit m15a slow wound" },
     "description": "HLTH-J10: heals in 100 seconds, with 4 pain.",
     "whitelist_bp_with_flag": [ "MEND_ALL" ],
-    "healing_time": [ "100 seconds", "100 seconds" ],
+    "progress_timer": [ { "time": [ "100 seconds", "100 seconds" ], "flags": [ "MAIN_TIMER", "NATURAL_HEALING" ] } ],
     "pain": [ 4, 4 ]
   },
   {

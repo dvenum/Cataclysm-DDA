@@ -132,6 +132,10 @@ void clear_character( Character &dummy, bool skip_nutrition )
     dummy.backlog.clear();
     dummy.clear_destination();
     dummy.walk.reset();
+    // A previous test may have left the character aboard (e.g. autodrive
+    // scenes board the avatar and never unmount); the flags outlive the map.
+    dummy.in_vehicle = false;
+    dummy.controlling_vehicle = false;
     // Reset age/height before stored kcal since get_healthy_kcal()
     // depends on height.
     dummy.reset_chargen_attributes();

@@ -274,7 +274,7 @@ TEST_CASE( "hlth-j04_wound_flags_bleeding_and_load_checks", "[audit][wound]" )
           { "type": "PAIN", "vitamin_id": "blood", "rate": "1 seconds", "amount": 1 }
         ],
         "wound_progression": [ { "id": "audit_m15a_no_such_wound", "chance": 10 } ],
-        "progress_timer": { "id": "audit_m15a_no_such_timer_wound", "time": [ "1 seconds", "2 seconds" ] }
+        "progress_timer": [ { "to_wound": "audit_m15a_no_such_timer_wound", "time": [ "1 seconds", "2 seconds" ] } ]
     })" );
     wound_type broken;
     broken.id = wound_audit_m15a_broken;

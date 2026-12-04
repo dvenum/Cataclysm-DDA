@@ -180,6 +180,11 @@ void wound_type::check() const
         int main_amounts = 0;
         for( const wound_type_progress_timer &wtpt : progress_timer ) {
             main_amounts += wtpt.has_flag( json_flag_MAIN_TIMER );
+            // HLTH-J04: the wound this timer can progress into
+            if( wtpt.to_wound.has_value() && !wtpt.to_wound->is_valid() ) {
+                debugmsg( "wound %s has unknown wound %s in progress_timer", id.str(),
+                          wtpt.to_wound->str() );
+            }
         }
         if( main_amounts > 1 ) {
             debugmsg( R"(in wound %s, more than one progress_timer has "main": true.  There should be exactly one)",

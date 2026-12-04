@@ -1603,6 +1603,11 @@ void map::on_unload( const tripoint_rel_sm &loc )
     std::tie( omt_abs_origin, offset_within_omt ) = project_remain<coords::omt>( submap_abs_origin );
     // uuuugh this should be const?
     std::shared_ptr<map_data_summary> const_summary = overmap_buffer.get_omt_summary( omt_abs_origin );
+    if( !const_summary ) {
+        // No overmap or summary exists yet (e.g. tests that reset the overmap
+        // buffer); there is nothing to update.
+        return;
+    }
     bool adjusted = !const_summary->placeholder;
 
 

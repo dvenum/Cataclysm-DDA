@@ -104,6 +104,19 @@ std::vector<tripoint_abs_omt> band_omt_path( map &here, const tripoint_bub_ms &s
 
 struct autodrive_scene
 {
+    // road_edge_crossing_mask reads the global overmap buffer; overmaps left
+    // behind by earlier tests would inject phantom road ports into the goal
+    // zone scan. Drop them so every run sees a clean, deterministic buffer.
+    autodrive_scene() { overmap_buffer.reset(); }
+    // car_at() boards the avatar; without this the in_vehicle flag leaks into
+    // the next test case (e.g. vehicle_drag's sanity check).
+    ~autodrive_scene()
+    {
+        if( you.in_vehicle ) {
+            here.unboard_vehicle( you.pos_bub( here ) );
+        }
+    }
+
     map &here = get_map();
     Character &you = get_player_character();
     vehicle *veh = nullptr;

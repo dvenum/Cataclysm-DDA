@@ -152,3 +152,17 @@ The design was talked through with the owner on 2026-11-02 and is written up in 
 ## Not queued: designs waiting in the backlog
 
 - [Grid resources, machine EOC hooks, tile variables and catch-up](grids-and-stateful-machines-design.md): custom resources besides electricity, EOC hooks and variables on appliance parts and furniture, and one catch-up rule for unloaded time. The owner filed it as a strong modding addition, to be built when the related findings (EOC-J13, MAP-J06, VINT-J06 and others) come up.
+
+## I. Infrastructure audit backlog (queued 2026-12-05)
+
+Owner decision: no wholesale balance tightening — difficulty should come from
+conceptual systems, not raw numbers. Instead, periodically audit families of
+"UI lies to the player" bugs. First specimen fixed: `get_remaining_capacity_for_liquid`
+reported `ANOTHER_LIQUID_INSIDE` ("won't hold") for a merely-full container
+(`d3ff411efc`). Candidate families to sweep next:
+
+- all `get_remaining_capacity_*` / `rem_cap_return` paths (fill_with callers,
+  reload menus, iuse pour/spill flows)
+- activity actors that print success/failure messages mismatched with actual
+  state changes
+- vehicle autodrive route-mode handling (see below)

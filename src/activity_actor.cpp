@@ -11396,8 +11396,42 @@ void gas_transfer_activity_actor::do_turn( player_activity &act, Character &who 
 
     const ammotype at = src_ammo->ammo_type();
     const itype_id ammo_id = src_ammo->typeId();
-    const int take = std::min( { charges_per_pulse, src_ammo->charges,
-                                 magazine_room_for( *dst, at ) } );
+
+    // Gas moves down its own pressure gradient: a hand pump can't make
+    // propane pressure, so the flow rate follows the fill-fraction
+    // differential between the two tanks and dies out as they equalize.
+    // Same-size tanks can therefore never be fully equalized by transfer.
+    int src_capacity = 0;
+    for( item_pocket *pocket : src->get_pockets( []( const item_pocket &p ) {
+        return p.is_type( pocket_type::MAGAZINE );
+    } ) ) {
+        src_capacity += pocket->ammo_capacity( at );
+    }
+    int dst_charges = 0;
+    int dst_capacity = 0;
+    for( item_pocket *pocket : dst->get_pockets( []( const item_pocket &p ) {
+        return p.is_type( pocket_type::MAGAZINE );
+    } ) ) {
+        dst_capacity += pocket->ammo_capacity( at );
+        for( item *cit : pocket->all_items_top() ) {
+            if( cit->is_ammo() && cit->ammo_type() == at ) {
+                dst_charges += cit->charges;
+            }
+        }
+    }
+    if( src_capacity <= 0 || dst_capacity <= 0 ) {
+        act.set_to_null();
+        return;
+    }
+    const double differential = static_cast<double>( src_ammo->charges ) / src_capacity -
+                                static_cast<double>( dst_charges ) / dst_capacity;
+    if( differential <= 0.02 ) {
+        pressure_equalized = true;
+        act.set_to_null();
+        return;
+    }
+    const int take = std::min( { static_cast<int>( charges_per_pulse * differential ),
+                                 src_ammo->charges, magazine_room_for( *dst, at ) } );
     if( take <= 0 ) {
         act.set_to_null();
         return;
@@ -11453,8 +11487,12 @@ void gas_transfer_activity_actor::do_turn( player_activity &act, Character &who 
 
 void gas_transfer_activity_actor::finish( player_activity &, Character &who )
 {
-    who.add_msg_if_player( m_good, _( "You finish pumping.  %d charges of gas transferred." ),
-                           total_moved );
+    if( pressure_equalized ) {
+        who.add_msg_if_player( m_info, _( "The tank pressures have equalized - the transfer is done." ) );
+    } else {
+        who.add_msg_if_player( m_good, _( "You finish pumping.  %d charges of gas transferred." ),
+                               total_moved );
+    }
 }
 
 void gas_transfer_activity_actor::canceled( player_activity &, Character &who )
@@ -11472,6 +11510,7 @@ void gas_transfer_activity_actor::serialize( JsonOut &jsout ) const
     jsout.member( "turns_per_pulse", turns_per_pulse );
     jsout.member( "turns_in_pulse", turns_in_pulse );
     jsout.member( "total_moved", total_moved );
+    jsout.member( "pressure_equalized", pressure_equalized );
     jsout.end_object();
 }
 
@@ -11486,6 +11525,7 @@ std::unique_ptr<activity_actor> gas_transfer_activity_actor::deserialize( JsonVa
     data.read( "turns_per_pulse", actor.turns_per_pulse );
     data.read( "turns_in_pulse", actor.turns_in_pulse );
     data.read( "total_moved", actor.total_moved );
+    data.read( "pressure_equalized", actor.pressure_equalized );
     return actor.clone();
 }
 

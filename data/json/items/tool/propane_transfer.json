@@ -2,10 +2,10 @@
   {
     "type": "ITEM",
     "subtypes": [ "TOOL" ],
-    "id": "gas_transfer_pump",
+    "id": "propane_transfer_pump",
     "category": "tools",
-    "name": { "str": "gas transfer pump" },
-    "description": "A hand pump with hose fittings for moving propane and other fuel gases between tanks.  It won't move gas fast, but it works anywhere there's elbow grease.",
+    "name": { "str": "propane transfer pump" },
+    "description": "A hand pump with hose fittings for moving propane between tanks.  It can't make pressure on its own - gas flows down the pressure difference between the tanks and the transfer stops once the pressures equalize.  Emptying a small tank into a big one works well; the reverse barely moves anything.",
     "weight": "2000 g",
     "volume": "1500 ml",
     "price": "25 USD",

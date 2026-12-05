@@ -3830,6 +3830,7 @@ class gas_transfer_activity_actor : public activity_actor
         int turns_per_pulse = 10; // NOLINT(cata-serialize)
         int turns_in_pulse = 0; // NOLINT(cata-serialize)
         int64_t total_moved = 0; // NOLINT(cata-serialize)
+        bool pressure_equalized = false; // NOLINT(cata-serialize)
 };
 
 class clear_rubble_activity_actor : public activity_actor

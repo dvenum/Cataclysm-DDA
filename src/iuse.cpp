@@ -132,6 +132,8 @@
 #include "value_ptr.h"
 #include "veh_interact.h"
 #include "vehicle.h"
+#include "vehicle_selector.h"
+#include "veh_type.h"
 #include "viewer.h"
 #include "visitable.h"
 #include "vitamin.h"
@@ -4040,10 +4042,10 @@ item *first_ammo_in_magazine_pockets( item &container )
 
 // Room left for `at` in `container`'s MAGAZINE pockets; pockets holding a
 // different ammo type report 0 via item_pocket::remaining_ammo_capacity.
-int magazine_room_for( item &container, const ammotype &at )
+int magazine_room_for( const item &container, const ammotype &at )
 {
     int room = 0;
-    for( item_pocket *pocket : container.get_pockets( []( const item_pocket &p ) {
+    for( const item_pocket *pocket : container.get_pockets( []( const item_pocket &p ) {
         return p.is_type( pocket_type::MAGAZINE );
     } ) ) {
         room += pocket->remaining_ammo_capacity( at );
@@ -4116,6 +4118,140 @@ std::optional<int> iuse::gas_transfer( Character *p, item_location &it, const tr
     }
     p->assign_activity( gas_transfer_activity_actor( it, source, dest,
                       params.get_int( "charges_per_pulse", 50 ), turns_per_pulse ) );
+    return 0;
+}
+
+namespace {
+// Same well-scanning logic as the activity actor: the donor cylinder is a
+// GAS_TANK item in a MAGAZINE_WELL, the tool battery is whatever else is loaded.
+item *compressor_cylinder_item( item &tool )
+{
+    for( item_pocket *pocket : tool.get_pockets( []( const item_pocket &p ) {
+        return p.is_type( pocket_type::MAGAZINE_WELL );
+    } ) ) {
+        item *mag = pocket->magazine_current();
+        if( mag != nullptr && mag->has_flag( flag_GAS_TANK ) ) {
+            return mag;
+        }
+    }
+    return nullptr;
+}
+
+item *compressor_battery_item( item &tool )
+{
+    for( item_pocket *pocket : tool.get_pockets( []( const item_pocket &p ) {
+        return p.is_type( pocket_type::MAGAZINE_WELL );
+    } ) ) {
+        item *mag = pocket->magazine_current();
+        if( mag != nullptr && !mag->has_flag( flag_GAS_TANK ) ) {
+            return mag;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+std::optional<int> iuse::gas_compress( Character *p, item_location &it, const tripoint_bub_ms &pos,
+                                       const iuse_params &params )
+{
+    if( p->is_npc() ) {
+        // Long action
+        return std::nullopt;
+    }
+
+    map &here = get_map();
+    const ammotype at( "propane" );
+
+    item *donor = compressor_cylinder_item( *it );
+    item *battery = compressor_battery_item( *it );
+    item *src_ammo = donor ? first_ammo_in_magazine_pockets( *donor ) : nullptr;
+    if( src_ammo == nullptr || src_ammo->charges <= 0 ) {
+        p->add_msg_if_player( m_info, _( "Load a propane cylinder into the compressor first." ) );
+        return std::nullopt;
+    }
+    if( src_ammo->ammo_type() != at ) {
+        p->add_msg_if_player( m_info, _( "This compressor only handles propane." ) );
+        return std::nullopt;
+    }
+    if( battery == nullptr || battery->ammo_remaining() <= 0 ) {
+        p->add_msg_if_player( m_info, _( "Insert a charged tool battery into the compressor first." ) );
+        return std::nullopt;
+    }
+
+    // Vehicle gas tanks within hose reach of the player.
+    struct veh_tank_candidate {
+        vehicle *veh;
+        int part;
+    };
+    std::vector<veh_tank_candidate> veh_tanks;
+    constexpr int hose_reach = 6;
+    for( const wrapped_vehicle &wv : here.get_vehicles() ) {
+        vehicle &veh = *wv.v;
+        for( int i = 0; i < veh.part_count(); ++i ) {
+            vehicle_part &vp = veh.part( i );
+            if( vp.removed || !vp.info().has_flag( "GASTANK" ) ) {
+                continue;
+            }
+            if( rl_dist( pos, veh.bub_part_pos( here, i ) ) > hose_reach ) {
+                continue;
+            }
+            if( vp.get_base().is_null() || !vp.get_base().has_flag( flag_GAS_TANK ) ||
+                magazine_room_for( vp.get_base(), at ) <= 0 ) {
+                continue;
+            }
+            veh_tanks.push_back( { &veh, i } );
+        }
+    }
+
+    int mode = 0; // 0 = tank item, 1 = vehicle tank
+    if( !veh_tanks.empty() ) {
+        mode = uilist( _( "Fill what?" ), {
+            _( "a propane tank" ), _( "a vehicle gas tank" )
+        } );
+        if( mode != 0 && mode != 1 ) {
+            return std::nullopt;
+        }
+    }
+
+    item_location dest;
+    if( mode == 1 ) {
+        std::vector<uilist_entry> entries;
+        for( const veh_tank_candidate &cand : veh_tanks ) {
+            vehicle_part &vp = cand.veh->part( cand.part );
+            item *tank_ammo = first_ammo_in_magazine_pockets( vp.get_base() );
+            const std::string fill = tank_ammo == nullptr ?
+                                     _( "empty" ) :
+                                     string_format( "%d/%d", tank_ammo->charges,
+                                                     vp.get_base().ammo_capacity( at ) );
+            entries.emplace_back( string_format( "%s — %s (%s)", vp.name(), cand.veh->name, fill ) );
+        }
+        const int sel = uilist( _( "Fill which tank?" ), entries );
+        if( sel < 0 || sel >= static_cast<int>( veh_tanks.size()) ) {
+            return std::nullopt;
+        }
+        const veh_tank_candidate &cand = veh_tanks[sel];
+        dest = item_location( vehicle_cursor( *cand.veh, cand.part ),
+                              &cand.veh->part( cand.part ).get_base() );
+    } else {
+        dest = game_menus::inv::titled_filter_menu(
+                   [&]( const item_location &loc ) {
+            return loc->has_flag( flag_GAS_TANK ) && loc.get_item() != donor &&
+                   magazine_room_for( *loc, at ) > 0;
+        }, *p, _( "Fill which tank?" ), -1,
+        _( "You don't have any propane tanks that can hold more gas." ) );
+        if( !dest ) {
+            return std::nullopt;
+        }
+    }
+
+    const int turns_per_pulse = to_turns<int>( params.get_duration( "turns_per_pulse", 10_seconds ) );
+    if( turns_per_pulse <= 0 ) {
+        debugmsg( "GAS_COMPRESS: turns_per_pulse must be positive" );
+        return std::nullopt;
+    }
+    p->assign_activity( gas_compressor_activity_actor( it, dest,
+                      params.get_int( "gas_per_pulse", 100 ),
+                      params.get_int( "battery_per_pulse", 2 ), turns_per_pulse ) );
     return 0;
 }
 

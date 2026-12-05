@@ -152,6 +152,12 @@ std::optional<int> gasmask_activate( Character *, item_location &, const tripoin
 // "ammotype" (default "propane") - the only gas ammotype the pump will transfer
 std::optional<int> gas_transfer( Character *, item_location &, const tripoint_bub_ms &,
                                  const iuse_params &params = iuse_params() );
+// JSON parameters: "gas_per_pulse" (default 100), "battery_per_pulse" (default 2),
+// "turns_per_pulse" (default 10 s).  The compressor must already hold a propane
+// cylinder and a tool battery in its magazine wells; it asks only for the
+// receiver tank (an item or a vehicle gas tank part).
+std::optional<int> gas_compress( Character *, item_location &, const tripoint_bub_ms &,
+                                 const iuse_params &params = iuse_params() );
 std::optional<int> geiger( Character *, item_location &it, const tripoint_bub_ms & );
 std::optional<int> geiger_active( Character *, item_location &it, const tripoint_bub_ms & );
 std::optional<int> granade_act( Character *, item_location &it, const tripoint_bub_ms & );

@@ -199,6 +199,7 @@ static const activity_id ACT_FISH( "ACT_FISH" );
 static const activity_id ACT_FORAGE( "ACT_FORAGE" );
 static const activity_id ACT_FURNITURE_MOVE( "ACT_FURNITURE_MOVE" );
 static const activity_id ACT_GAME( "ACT_GAME" );
+static const activity_id ACT_GAS_COMPRESS( "ACT_GAS_COMPRESS" );
 static const activity_id ACT_GAS_TRANSFER( "ACT_GAS_TRANSFER" );
 static const activity_id ACT_GENERIC_GAME( "ACT_GENERIC_GAME" );
 static const activity_id ACT_GLIDE( "ACT_GLIDE" );
@@ -11350,15 +11351,56 @@ item *first_ammo_in_magazine_pockets( item &container )
 
 // Room left for `at` in `container`'s MAGAZINE pockets; pockets holding a
 // different ammo type report 0 via item_pocket::remaining_ammo_capacity.
-int magazine_room_for( item &container, const ammotype &at )
+int magazine_room_for( const item &container, const ammotype &at )
 {
     int room = 0;
-    for( item_pocket *pocket : container.get_pockets( []( const item_pocket &p ) {
+    for( const item_pocket *pocket : container.get_pockets( []( const item_pocket &p ) {
         return p.is_type( pocket_type::MAGAZINE );
     } ) ) {
         room += pocket->remaining_ammo_capacity( at );
     }
     return room;
+}
+
+// Moves up to `qty` charges of `at` from `src` into `dst`'s MAGAZINE pockets,
+// merging with an existing stack of the same ammo when present.
+// Returns the amount actually placed.
+int distribute_ammo_charges( item &dst, const ammotype &at, const itype_id &ammo_id, int qty )
+{
+    int to_place = qty;
+    for( item_pocket *pocket : dst.get_pockets( []( const item_pocket &p ) {
+        return p.is_type( pocket_type::MAGAZINE );
+    } ) ) {
+        if( to_place <= 0 ) {
+            break;
+        }
+        const int space = pocket->remaining_ammo_capacity( at );
+        if( space <= 0 ) {
+            continue;
+        }
+        item *existing = nullptr;
+        for( item *cit : pocket->all_items_top() ) {
+            if( cit->is_ammo() && cit->ammo_type() == at ) {
+                existing = cit;
+                break;
+            }
+        }
+        if( existing != nullptr ) {
+            const int add = std::min( space, to_place );
+            existing->charges += add;
+            to_place -= add;
+        } else {
+            const int place = std::min( space, to_place );
+            item new_ammo( ammo_id, calendar::turn, place );
+            if( pocket->insert_item( std::move( new_ammo ) ).success() ) {
+                to_place -= place;
+            } else {
+                debugmsg( "gas_transfer: failed to insert %s into destination pocket",
+                          ammo_id.str().c_str() );
+            }
+        }
+    }
+    return qty - to_place;
 }
 } // namespace
 
@@ -11450,39 +11492,7 @@ void gas_transfer_activity_actor::do_turn( player_activity &act, Character &who 
     // Distribute into the destination's MAGAZINE pockets.  The consumed
     // amount was bounded by the precomputed room, so every pocket accepts
     // its share.
-    for( item_pocket *pocket : dst->get_pockets( []( const item_pocket &p ) {
-        return p.is_type( pocket_type::MAGAZINE );
-    } ) ) {
-        if( to_place <= 0 ) {
-            break;
-        }
-        const int space = pocket->remaining_ammo_capacity( at );
-        if( space <= 0 ) {
-            continue;
-        }
-        item *existing = nullptr;
-        for( item *cit : pocket->all_items_top() ) {
-            if( cit->is_ammo() && cit->ammo_type() == at ) {
-                existing = cit;
-                break;
-            }
-        }
-        if( existing != nullptr ) {
-            const int add = std::min( space, to_place );
-            existing->charges += add;
-            to_place -= add;
-        } else {
-            const int qty = std::min( space, to_place );
-            item new_ammo( ammo_id, calendar::turn, qty );
-            if( pocket->insert_item( std::move( new_ammo ) ).success() ) {
-                to_place -= qty;
-            } else {
-                debugmsg( "gas_transfer: failed to insert %s into destination pocket",
-                          ammo_id.str().c_str() );
-            }
-        }
-    }
-    total_moved += consumed - to_place;
+    total_moved += distribute_ammo_charges( *dst, at, ammo_id, to_place );
 }
 
 void gas_transfer_activity_actor::finish( player_activity &, Character &who )
@@ -11526,6 +11536,147 @@ std::unique_ptr<activity_actor> gas_transfer_activity_actor::deserialize( JsonVa
     data.read( "turns_in_pulse", actor.turns_in_pulse );
     data.read( "total_moved", actor.total_moved );
     data.read( "pressure_equalized", actor.pressure_equalized );
+    return actor.clone();
+}
+
+namespace {
+// The donor cylinder is a GAS_TANK item loaded into one of the compressor's
+// MAGAZINE_WELL pockets, like a weld tank in an oxy-torch.
+item *compressor_cylinder( item &tool )
+{
+    for( item_pocket *pocket : tool.get_pockets( []( const item_pocket &p ) {
+        return p.is_type( pocket_type::MAGAZINE_WELL );
+    } ) ) {
+        item *mag = pocket->magazine_current();
+        if( mag != nullptr && mag->has_flag( flag_GAS_TANK ) ) {
+            return mag;
+        }
+    }
+    return nullptr;
+}
+
+// The battery is whatever else sits in a MAGAZINE_WELL (battery cells are
+// MAGAZINE subtype, propane tanks are TOOL, so GAS_TANK already excluded them).
+item *compressor_battery( item &tool )
+{
+    for( item_pocket *pocket : tool.get_pockets( []( const item_pocket &p ) {
+        return p.is_type( pocket_type::MAGAZINE_WELL );
+    } ) ) {
+        item *mag = pocket->magazine_current();
+        if( mag != nullptr && !mag->has_flag( flag_GAS_TANK ) ) {
+            return mag;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+void gas_compressor_activity_actor::start( player_activity &act, Character &who )
+{
+    // TIME-based activity: compression ends when the receiver is full, the
+    // donor cylinder empties or the battery dies, so give it a generous bound.
+    act.moves_total = to_moves<int>( 1_days );
+    act.moves_left = act.moves_total;
+    who.add_msg_if_player( m_info, _( "You start the compressor." ) );
+}
+
+void gas_compressor_activity_actor::do_turn( player_activity &act, Character &who )
+{
+    if( ++turns_in_pulse < turns_per_pulse ) {
+        return;
+    }
+    turns_in_pulse = 0;
+
+    map &here = get_map();
+    item *tool = pump.get_item();
+    item *dst = receiver.get_item();
+    item *donor = tool ? compressor_cylinder( *tool ) : nullptr;
+    item *battery = tool ? compressor_battery( *tool ) : nullptr;
+    item *src_ammo = donor ? first_ammo_in_magazine_pockets( *donor ) : nullptr;
+
+    const auto stop = [&act, &who]( const char *msg ) {
+        act.set_to_null();
+        who.add_msg_if_player( m_info, msg );
+    };
+
+    if( !tool || !dst ) {
+        stop( _( "The gas compression is interrupted." ) );
+        return;
+    }
+    if( !donor || !src_ammo || src_ammo->charges <= 0 ) {
+        stop( _( "The donor cylinder is empty or missing." ) );
+        return;
+    }
+    const ammotype at = src_ammo->ammo_type();
+    const itype_id ammo_id = src_ammo->typeId();
+    const int room = magazine_room_for( *dst, at );
+    if( room <= 0 ) {
+        stop( _( "The receiver tank is full." ) );
+        return;
+    }
+    if( !battery || battery->ammo_remaining() <= 0 ) {
+        stop( _( "The compressor battery is dead." ) );
+        return;
+    }
+
+    sounds::sound( who.pos_bub(), 10, sounds::sound_t::activity, _( "zzzzzt" ) );
+
+    // Drain the tool battery first: a dead battery must not waste donor gas.
+    const int batt_used = battery->ammo_consume( battery_per_pulse, here, who.pos_bub(), nullptr );
+    if( batt_used <= 0 ) {
+        stop( _( "The compressor battery is dead." ) );
+        return;
+    }
+
+    const int take = std::min( { gas_per_pulse, src_ammo->charges, room } );
+    const int consumed = donor->ammo_consume( take, here, who.pos_bub(), &who );
+    if( consumed <= 0 ) {
+        act.set_to_null();
+        return;
+    }
+
+    total_moved += distribute_ammo_charges( *dst, at, ammo_id, consumed );
+
+    if( const vehicle_cursor *vc = receiver.veh_cursor() ) {
+        vc->veh.invalidate_mass();
+    }
+}
+
+void gas_compressor_activity_actor::finish( player_activity &, Character &who )
+{
+    who.add_msg_if_player( m_good, _( "You stop the compressor.  %d charges of gas transferred." ),
+                           total_moved );
+}
+
+void gas_compressor_activity_actor::canceled( player_activity &, Character &who )
+{
+    who.add_msg_if_player( m_info, _( "You stop the compressor." ) );
+}
+
+void gas_compressor_activity_actor::serialize( JsonOut &jsout ) const
+{
+    jsout.start_object();
+    jsout.member( "pump", pump );
+    jsout.member( "receiver", receiver );
+    jsout.member( "gas_per_pulse", gas_per_pulse );
+    jsout.member( "battery_per_pulse", battery_per_pulse );
+    jsout.member( "turns_per_pulse", turns_per_pulse );
+    jsout.member( "turns_in_pulse", turns_in_pulse );
+    jsout.member( "total_moved", total_moved );
+    jsout.end_object();
+}
+
+std::unique_ptr<activity_actor> gas_compressor_activity_actor::deserialize( JsonValue &jsin )
+{
+    gas_compressor_activity_actor actor;
+    JsonObject data = jsin.get_object();
+    data.read( "pump", actor.pump );
+    data.read( "receiver", actor.receiver );
+    data.read( "gas_per_pulse", actor.gas_per_pulse );
+    data.read( "battery_per_pulse", actor.battery_per_pulse );
+    data.read( "turns_per_pulse", actor.turns_per_pulse );
+    data.read( "turns_in_pulse", actor.turns_in_pulse );
+    data.read( "total_moved", actor.total_moved );
     return actor.clone();
 }
 
@@ -16424,6 +16575,7 @@ deserialize_functions = {
     { ACT_FORAGE, &forage_activity_actor::deserialize },
     { ACT_FURNITURE_MOVE, &move_furniture_activity_actor::deserialize },
     { ACT_GAME, &portable_game_activity_actor::deserialize },
+    { ACT_GAS_COMPRESS, &gas_compressor_activity_actor::deserialize },
     { ACT_GAS_TRANSFER, &gas_transfer_activity_actor::deserialize },
     { ACT_GENERIC_GAME, &tabletop_game_activity_actor::deserialize },
     { ACT_GLIDE, &glide_activity_actor::deserialize },

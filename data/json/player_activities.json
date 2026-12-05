@@ -444,6 +444,15 @@
     "based_on": "time"
   },
   {
+    "id": "ACT_GAS_COMPRESS",
+    "type": "activity_type",
+    "activity_level": "NO_EXERCISE",
+    "verb": "compressing gas",
+    "rooted": true,
+    "based_on": "time",
+    "can_resume": false
+  },
+  {
     "id": "ACT_GAS_TRANSFER",
     "type": "activity_type",
     "activity_level": "MODERATE_EXERCISE",

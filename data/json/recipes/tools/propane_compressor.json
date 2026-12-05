@@ -1,0 +1,25 @@
+[
+  {
+    "type": "recipe",
+    "result": "propane_compressor",
+    "category": "CC_ELECTRONIC",
+    "subcategory": "CSC_ELECTRONIC_TOOLS",
+    "skill_used": "electronics",
+    "difficulty": 4,
+    "skills_required": [ "mechanics", 2 ],
+    "time": "2 h",
+    "activity_level": "MODERATE_EXERCISE",
+    "autolearn": true,
+    "reversible": true,
+    "book_learn": [ [ "mag_electronics", 4 ], [ "textbook_electronics", 2 ] ],
+    "components": [
+      [ [ "propane_transfer_pump", 1 ] ],
+      [ [ "motor_micro", 2 ] ],
+      [ [ "circuit", 1 ] ],
+      [ [ "wire", 4 ], [ "cable", 2 ] ],
+      [ [ "steel_chunk", 2 ], [ "scrap", 10 ] ]
+    ],
+    "using": [ [ "soldering_standard", 10 ] ],
+    "qualities": [ { "id": "SCREW_FINE", "level": 1 } ]
+  }
+]

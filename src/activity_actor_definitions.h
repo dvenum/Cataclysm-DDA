@@ -3833,6 +3833,47 @@ class gas_transfer_activity_actor : public activity_actor
         bool pressure_equalized = false; // NOLINT(cata-serialize)
 };
 
+class gas_compressor_activity_actor : public activity_actor
+{
+    public:
+        gas_compressor_activity_actor() = default;
+        gas_compressor_activity_actor( const item_location &pump, const item_location &receiver,
+                                       int gas_per_pulse, int battery_per_pulse,
+                                       int turns_per_pulse ) :
+            pump( pump ), receiver( receiver ), gas_per_pulse( gas_per_pulse ),
+            battery_per_pulse( battery_per_pulse ), turns_per_pulse( turns_per_pulse ) {}
+
+        const activity_id &get_type() const override {
+            static const activity_id ACT_GAS_COMPRESS( "ACT_GAS_COMPRESS" );
+            return ACT_GAS_COMPRESS;
+        }
+
+        void start( player_activity &act, Character &who ) override;
+        void do_turn( player_activity &act, Character &who ) override;
+        void finish( player_activity &act, Character &who ) override;
+        void canceled( player_activity &act, Character &who ) override;
+
+        std::string get_progress_message( const player_activity & ) const override {
+            return std::string();
+        }
+
+        std::unique_ptr<activity_actor> clone() const override {
+            return std::make_unique<gas_compressor_activity_actor>( *this );
+        }
+
+        void serialize( JsonOut &jsout ) const override;
+        static std::unique_ptr<activity_actor> deserialize( JsonValue &jsin );
+
+    private:
+        item_location pump;
+        item_location receiver;
+        int gas_per_pulse = 100; // NOLINT(cata-serialize)
+        int battery_per_pulse = 2; // NOLINT(cata-serialize)
+        int turns_per_pulse = 10; // NOLINT(cata-serialize)
+        int turns_in_pulse = 0; // NOLINT(cata-serialize)
+        int64_t total_moved = 0; // NOLINT(cata-serialize)
+};
+
 class clear_rubble_activity_actor : public activity_actor
 {
     public:

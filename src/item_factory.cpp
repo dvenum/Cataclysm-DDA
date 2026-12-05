@@ -2503,6 +2503,10 @@ void Item_factory::init()
                               "present</info>."
                             ) );
     add_iuse( "GASMASK", &iuse::gasmask );
+    add_iuse_with_params( "GAS_COMPRESS", &iuse::gas_compress,
+                          { { "gas_per_pulse", iuse_params::kind::integer },
+                            { "battery_per_pulse", iuse_params::kind::integer },
+                            { "turns_per_pulse", iuse_params::kind::duration } } );
     add_iuse_with_params( "GAS_TRANSFER", &iuse::gas_transfer,
                           { { "charges_per_pulse", iuse_params::kind::integer },
                             { "turns_per_pulse", iuse_params::kind::duration },

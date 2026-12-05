@@ -65,6 +65,11 @@ const item &vehicle_part::get_base() const
     return base;
 }
 
+item &vehicle_part::get_base()
+{
+    return base;
+}
+
 std::vector<item> vehicle_part::get_salvageable() const
 {
     std::vector<item> tmp;

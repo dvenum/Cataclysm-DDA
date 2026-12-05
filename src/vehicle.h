@@ -285,6 +285,8 @@ struct vehicle_part {
 
         // gets reference to the current base item
         const item &get_base() const;
+        // mutable access for parts whose base holds charges (e.g. gas tanks)
+        item &get_base();
         // Salvageable components
         std::vector<item> get_salvageable() const;
         // set part base to \p new_base, std::move()-ing it

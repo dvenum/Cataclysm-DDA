@@ -76,6 +76,11 @@
   },
   {
     "type": "item_action",
+    "id": "GAS_COMPRESS",
+    "name": { "str": "Compress gas into a tank" }
+  },
+  {
+    "type": "item_action",
     "id": "HACKSAW",
     "name": { "str": "Cut metal" }
   },

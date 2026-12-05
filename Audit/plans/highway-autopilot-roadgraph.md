@@ -205,3 +205,62 @@ roadless corner cells; repair rerouted both via single-OMT side steps,
 leaving a fully road-consistent route of the same length. A regression
 test replays the save's actual ten-block slant chain extracted from the
 overmap `layers` RLE (`67dc1c7add`).
+
+## Stage 3 — interchange traversal via drive graph (in progress)
+
+### What exists today
+
+- Overmap route (`omt_path`) + `repair_travel_path_for_roads` gives
+  OMT-level connectivity; road "ports" (`edge_port_masks`) give
+  sub-OMT crossing positions per OMT edge. All derived statically from
+  overmap terrain ids — **no save data needed, works on any existing
+  save retroactively**.
+- Local planner already handles ramps/z-levels (`enqueue_if_ramp`,
+  `ground_z`, `adjust_z`) and aims goal zones at port crossings.
+
+### The gap
+
+Inside a multi-OMT special (diamond 6x3, cloverleaf 12x12, trumpet
+11x8 OMTs) the OMT-level route does not say *which* ramp sequence
+connects the entry port to the exit port. The local A* beelines to the
+next edge crossing and picks whatever ramp is geometrically closest —
+wrong loop, wrong direction, or a dead end at a gore point.
+
+### Key fact: full tile layouts are static JSON
+
+Every highway special's tile canvas lives in
+`data/json/mapgen/highway/**`: `rows` (ASCII) + `palettes` +
+`om_terrain` grid. Each OMT cell renders its own 24x24 slice
+(`m_offset = grid_offset * mapgensize`, mapgen.cpp:1142). Palette maps
+chars to terrain incl. ramps (`_`/`<` up, `>`/`‾` down) and bridge
+deck (`'`). So tile-level connectivity — including z-transitions — is
+fully derivable without any save migration.
+
+`highway_paths`/`highway_connections` are worldgen extras and stay
+empty/unneeded; do NOT build routing on them.
+
+### Design: lazy drive graph over live maps
+
+`drive_graph` module (src/drive_graph.{h,cpp}):
+
+- `build( map&, omt_min, omt_max )` — for each OMT in range, ensure its
+  submaps are loaded/generated (`map::load`), extract drivable tiles
+  with the same terrain rules as `check_drivable_physical` (movecost,
+  open_air, swimmable, furniture) plus ramp links
+  (TFLAG_RAMP_UP/DOWN → z±1 neighbour when drivable).
+- Nodes = `tripoint_bub_ms`; edges = 4-adjacency + ramp z-links +
+  OMT-border crossings (edge tiles connect to the neighbour OMT's
+  matching edge tile — ports already predict where).
+- `route( entry_pos, exit_pos )` → waypoint list for the local planner.
+
+Autopilot wiring (later stage): when `omt_path` traverses cells whose
+terrain is a known special, compute the portal sequence
+(entry port → … → exit port) through the graph and feed waypoints into
+the nav controller instead of raw edge goals.
+
+### "Recompute the map in the save" — answer
+
+Nothing to recompute: the graph derives from overmap terrain ids which
+are already serialized. `highway_paths`/`highway_connections` can be
+rebuilt by scanning terrain if ever needed, but the drive graph does
+not consume them.

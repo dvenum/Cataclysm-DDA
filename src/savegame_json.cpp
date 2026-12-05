@@ -694,6 +694,7 @@ void Character::load( const JsonObject &data )
     data.read( "per_bonus", per_bonus );
     data.read( "int_bonus", int_bonus );
     data.read( "omt_path", omt_path );
+    data.read( "omt_path_is_direct", omt_path_is_direct );
 
     data.read( "name", name );
     data.read( "play_name", play_name );
@@ -1318,6 +1319,7 @@ void Character::store( JsonOut &json ) const
     json.member( "daily_vitamins", daily_vitamins );
     json.member( "pkill", pkill );
     json.member( "omt_path", omt_path );
+    json.member( "omt_path_is_direct", omt_path_is_direct );
     json.member( "consumption_history", consumption_history );
 
     // crafting etc

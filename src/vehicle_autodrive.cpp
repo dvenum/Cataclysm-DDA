@@ -2188,6 +2188,35 @@ std::vector<std::tuple<point_rel_ms, int, std::string>> vehicle::get_debug_overl
     return ret;
 }
 
+std::optional<overmap_path_params> vehicle::autodrive_overmap_params( map &here,
+        const Character &driver ) const
+{
+    // mirror the parameter selection in get_overmap_path_to() for driving
+    const bool flies = is_rotorcraft( here ) && is_flying_in_air();
+    const bool floats = can_float( here );
+    const bool drives = valid_wheel_config( here );
+    overmap_path_params params;
+    if( flies ) {
+        params = overmap_path_params::for_aircraft();
+    } else if( floats && !drives ) {
+        params = overmap_path_params::for_watercraft();
+    } else if( drives ) {
+        const float offroad_coeff = k_traction( here, wheel_area() *
+                                    average_offroad_rating() );
+        const bool tiny = get_points().size() <= 3;
+        params = overmap_path_params::for_land_vehicle( offroad_coeff, tiny, floats );
+    } else {
+        return std::nullopt;
+    }
+    // Keep the route mode the path was originally built with: a "direct"
+    // overmap route must not silently become a road-preferring one (and
+    // vice versa) just because the periodic replan rebuilt the params.
+    if( driver.omt_path_is_direct ) {
+        params = overmap_path_params::flatten_pathfinding_costs( params );
+    }
+    return params;
+}
+
 // Recompute the driver's overmap path from the vehicle's current OMT to the
 // final destination (front of the existing path). The overmap route only
 // knows terrain connectivity, not whether a road actually follows it, so the
@@ -2205,25 +2234,13 @@ static bool replan_overmap_path( vehicle &veh, map &here, Character &driver )
     if( dest == veh_omt ) {
         return false;
     }
-    // mirror the parameter selection in get_overmap_path_to() for driving
-    overmap_path_params params;
-    const bool can_fly = veh.is_rotorcraft( here ) && veh.is_flying_in_air();
-    const bool can_float = veh.can_float( here );
-    const bool can_drive = veh.valid_wheel_config( here );
-    if( can_fly ) {
-        params = overmap_path_params::for_aircraft();
-    } else if( can_float && !can_drive ) {
-        params = overmap_path_params::for_watercraft();
-    } else if( can_drive ) {
-        const float offroad_coeff = veh.k_traction( here, veh.wheel_area() *
-                                    veh.average_offroad_rating() );
-        const bool tiny = veh.get_points().size() <= 3;
-        params = overmap_path_params::for_land_vehicle( offroad_coeff, tiny, can_float );
-    } else {
+    const std::optional<overmap_path_params> params =
+        veh.autodrive_overmap_params( here, driver );
+    if( !params ) {
         return false;
     }
     std::vector<tripoint_abs_omt> new_path =
-        overmap_buffer.get_travel_path( veh_omt, dest, params ).points;
+        overmap_buffer.get_travel_path( veh_omt, dest, *params ).points;
     // Repair while the path still includes the vehicle's current OMT as
     // back(): the first hop (current -> next) is the one most likely to be
     // broken (roadless OMT, median-blocked crossing), and the repair needs to

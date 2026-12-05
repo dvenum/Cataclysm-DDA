@@ -68,6 +68,7 @@ class vpart_variant;
 enum class ter_furn_flag : int;
 enum vpart_bitflags : int;
 struct itype;
+struct overmap_path_params;
 struct vehicle_part;
 template <typename E> struct enum_traits;
 
@@ -1159,6 +1160,10 @@ class vehicle
         void drive_to_local_target( map *here, const tripoint_abs_ms &target, bool follow_protocol );
         // Drive automatically towards some destination for one turn.
         autodrive_result do_autodrive( map &here,  Character &driver );
+        // Overmap path params matching the driver's current route mode
+        // (road-preferring vs direct); nullopt if the vehicle can't drive.
+        std::optional<overmap_path_params> autodrive_overmap_params( map &here,
+                                const Character &driver ) const;
         // Stop any kind of automatic vehicle control and apply the brakes.
         void stop_autodriving( bool apply_brakes = true );
 

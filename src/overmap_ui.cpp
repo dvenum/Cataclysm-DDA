@@ -2004,9 +2004,14 @@ static bool try_travel_to_destination( avatar &player_character, const tripoint_
                                        const tripoint_abs_omt dest, const bool driving )
 {
     std::vector<tripoint_abs_omt> path = player_character.omt_path;
+    const bool old_path_is_direct = player_character.omt_path_is_direct;
+    bool new_path_is_direct = old_path_is_direct;
     // No existing path or path does not contain our destination, get a new one!
     if( path.empty() || std::find( path.begin(), path.end(), dest ) == path.end() ) {
         path = get_overmap_path_to( dest, driving );
+        // A freshly computed path uses the default (road-preferring) params;
+        // only a path built by the destination picker may be direct.
+        new_path_is_direct = false;
     }
 
     // Still empty, we just don't know how to get there.
@@ -2041,6 +2046,7 @@ static bool try_travel_to_destination( avatar &player_character, const tripoint_
         // the player is trying to go to their existing destination but the path has changed
         path_changed = true;
         player_character.omt_path.swap( path );
+        player_character.omt_path_is_direct = new_path_is_direct;
         ui_manager::redraw();
     }
     std::string confirm_msg;
@@ -2065,6 +2071,7 @@ static bool try_travel_to_destination( avatar &player_character, const tripoint_
         if( !path_changed ) {
             player_character.omt_path.swap( path );
         }
+        player_character.omt_path_is_direct = new_path_is_direct;
         if( driving ) {
             player_character.assign_activity( autodrive_activity_actor() );
         } else {
@@ -2075,6 +2082,7 @@ static bool try_travel_to_destination( avatar &player_character, const tripoint_
     }
     if( path_changed ) {
         player_character.omt_path.swap( path );
+        player_character.omt_path_is_direct = old_path_is_direct;
     }
     return false;
 }
@@ -2351,6 +2359,7 @@ static tripoint_abs_omt display()
             } else {
                 player_character.omt_path.swap( path );
             }
+            player_character.omt_path_is_direct = direct;
             if( same_path_selected && !player_character.omt_path.empty() ) {
                 if( try_travel_to_destination( player_character, curs, curs, driving ) ) {
                     action = "QUIT";

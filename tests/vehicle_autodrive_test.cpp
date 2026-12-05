@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <queue>
 #include <set>
 #include <vector>
@@ -4296,4 +4297,29 @@ TEST_CASE( "vehicle_autodrive_does_not_hit_a_monster_blocking_the_road",
     // the zombie was still there
     const bool overlapped = vpos.xy() == zombie->pos_bub( scene.here ).xy();
     CHECK( ( !overlapped || zombie->is_dead() ) );
+}
+
+TEST_CASE( "vehicle_autodrive_overmap_params_respect_direct_route_mode",
+           "[vehicle][autodrive]" )
+{
+    clear_avatar();
+    clear_map_with_vision();
+    autodrive_scene scene;
+    vehicle &car = scene.car_at( tripoint_bub_ms( 64, 62, 0 ), 0_degrees );
+
+    // Road-preferring route: raw terrain costs (road=8).
+    scene.you.omt_path_is_direct = false;
+    const std::optional<overmap_path_params> normal =
+        car.autodrive_overmap_params( scene.here, scene.you );
+    REQUIRE( normal.has_value() );
+    CHECK( normal->get_cost( oter_travel_cost_type::road ) == 8 );
+
+    // Direct route: costs are flattened (log2), so the same road costs 3.
+    // A periodic replan must keep this mode instead of reverting to
+    // road-preferring params and rerouting the vehicle onto roads.
+    scene.you.omt_path_is_direct = true;
+    const std::optional<overmap_path_params> direct =
+        car.autodrive_overmap_params( scene.here, scene.you );
+    REQUIRE( direct.has_value() );
+    CHECK( direct->get_cost( oter_travel_cost_type::road ) == 3 );
 }

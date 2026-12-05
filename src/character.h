@@ -1988,6 +1988,11 @@ class Character : public Creature, public visitable
 
         // route for overmap-scale traveling
         std::vector<tripoint_abs_omt> omt_path;
+        // Whether omt_path was built with direct-travel (flattened terrain
+        // costs) rather than road-preferring params. Set by the overmap
+        // destination picker; consumed by vehicle::replan_overmap_path so
+        // periodic replans keep the mode the route was originally built in.
+        bool omt_path_is_direct = false;
         // Container of OMTs to highlight as having been revealed
         std::unordered_set<tripoint_abs_omt> map_revealed_omts;
         bool is_using_bionic_weapon() const;

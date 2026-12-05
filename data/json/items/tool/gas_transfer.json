@@ -6,7 +6,7 @@
     "category": "tools",
     "name": { "str": "gas transfer pump" },
     "description": "A hand pump with hose fittings for moving propane and other fuel gases between tanks.  It won't move gas fast, but it works anywhere there's elbow grease.",
-    "weight": "1200 g",
+    "weight": "2000 g",
     "volume": "1500 ml",
     "price": "25 USD",
     "price_postapoc": "8 USD",

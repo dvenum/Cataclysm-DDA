@@ -14,7 +14,7 @@ static const itype_id itype_gas_transfer_pump( "gas_transfer_pump" );
 static const itype_id itype_small_propane_tank( "small_propane_tank" );
 static const itype_id itype_propane( "propane" );
 
-TEST_CASE( "gas transfer pump moves charges between gas tanks", "[gas_transfer]" )
+TEST_CASE( "gas_transfer_pump_moves_charges_between_gas_tanks", "[gas_transfer]" )
 {
     avatar &u = get_avatar();
     map &here = get_map();
@@ -46,7 +46,7 @@ TEST_CASE( "gas transfer pump moves charges between gas tanks", "[gas_transfer]"
     CHECK( dst_loc->ammo_remaining() == 1000 );
 }
 
-TEST_CASE( "gas transfer pump tops up a partially filled tank", "[gas_transfer]" )
+TEST_CASE( "gas_transfer_pump_tops_up_a_partially_filled_tank", "[gas_transfer]" )
 {
     avatar &u = get_avatar();
     map &here = get_map();

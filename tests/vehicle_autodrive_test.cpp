@@ -665,7 +665,6 @@ struct arc_road {
         const double dx = x - cx;
         const double dy = y - cy;
         const double d = std::sqrt( dx * dx + dy * dy );
-        const double ang = std::atan2( dy, dx );
         double best = 1e9;
         // arc occupies the NE quadrant of C: x >= cx, y <= cy
         if( dx >= 0 && dy <= 0 ) {

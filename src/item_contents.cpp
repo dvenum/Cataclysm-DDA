@@ -2833,6 +2833,23 @@ void item_contents::leak( map &here, Character *carrier, const tripoint_bub_ms &
     }
 }
 
+bool item_contents::incompatible_with_liquid( const item &liquid ) const
+{
+    item liquid_copy = liquid;
+    if( liquid_copy.count_by_charges() ) {
+        liquid_copy.charges = 1;
+    }
+    for( const item_pocket &pocket : contents ) {
+        if( !pocket.is_type( pocket_type::CONTAINER ) || pocket.empty() ) {
+            continue;
+        }
+        if( !pocket.front().can_combine( liquid_copy ) ) {
+            return true;
+        }
+    }
+    return false;
+}
+
 int item_contents::remaining_capacity_for_liquid( const item &liquid ) const
 {
     int charges_of_liquid = 0;

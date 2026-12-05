@@ -303,6 +303,13 @@ class item_contents
         int remaining_capacity_for_liquid( const item &liquid ) const;
 
         /**
+         * True if any CONTAINER pocket holds items that cannot combine with the
+         * given liquid (i.e. pouring it would mix incompatible contents).
+         * Used to distinguish "wrong liquid inside" from "simply no room left".
+         */
+        bool incompatible_with_liquid( const item &liquid ) const;
+
+        /**
          * If contents should contribute to encumbrance, return a value
          * between 0 and 1 indicating the position between minimum and maximum
          * contribution it's currently making. Otherwise, return 0.

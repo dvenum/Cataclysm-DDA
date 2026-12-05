@@ -762,7 +762,13 @@ int item::get_remaining_capacity_for_liquid( const item &liquid, bool allow_buck
         }
         remaining_capacity = contents.remaining_capacity_for_liquid( liquid );
     } else {
-        return error( rem_cap_return::ANOTHER_LIQUID_INSIDE );
+        // can_contain_partial fails both for incompatible contents and for
+        // "not even a single charge fits". Only report ANOTHER_LIQUID_INSIDE
+        // when a pocket actually holds something that can't combine with the
+        // liquid; a merely full container should report NO_SPACE instead.
+        return error( contents.incompatible_with_liquid( liquid )
+                      ? rem_cap_return::ANOTHER_LIQUID_INSIDE
+                      : rem_cap_return::NO_SPACE );
     }
 
     if( remaining_capacity <= 0 ) {

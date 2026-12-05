@@ -14,6 +14,7 @@
 #include "map.h"
 #include "map_helpers.h"
 #include "map_scale_constants.h"
+#include "mapbuffer.h"
 #include "omdata.h"
 #include "overmapbuffer.h"
 #include "player_helpers.h"
@@ -107,7 +108,13 @@ struct autodrive_scene
     // road_edge_crossing_mask reads the global overmap buffer; overmaps left
     // behind by earlier tests would inject phantom road ports into the goal
     // zone scan. Drop them so every run sees a clean, deterministic buffer.
-    autodrive_scene() { overmap_buffer.reset(); }
+    // Submaps painted by earlier tests outside the reality bubble persist in
+    // the mapbuffer and resurface when the bubble recenters mid-drive.
+    autodrive_scene()
+    {
+        overmap_buffer.reset();
+        MAPBUFFER.clear_outside_reality_bubble();
+    }
     // car_at() boards the avatar; without this the in_vehicle flag leaks into
     // the next test case (e.g. vehicle_drag's sanity check).
     ~autodrive_scene()

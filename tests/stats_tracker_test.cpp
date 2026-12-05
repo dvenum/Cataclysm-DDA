@@ -18,6 +18,7 @@
 #include "event_bus.h"
 #include "event_statistics.h"
 #include "event_subscriber.h"
+#include "filesystem.h"
 #include "game.h"
 #include "map.h"
 #include "map_helpers.h"
@@ -25,6 +26,8 @@
 #include "map_scale_constants.h"
 #include "monster.h"
 #include "options_helpers.h"
+#include "past_achievements_info.h"
+#include "path_info.h"
 #include "point.h"
 #include "stats_tracker.h"
 #include "type_id.h"
@@ -595,6 +598,13 @@ TEST_CASE( "stats_tracker_watchers", "[stats]" )
 
 TEST_CASE( "achievements_tracker", "[stats]" )
 {
+    // Achievement files written to the test user dir by earlier tests/games
+    // add a "Previously completed by ..." line to ui_text_for; start clean.
+    for( const cata_path &f : get_files_from_path( ".json",
+                 PATH_INFO::achievementdir_path(), true, true ) ) {
+        remove_file( f );
+    }
+    clear_past_achievements();
 
     g->start_calendar();
 

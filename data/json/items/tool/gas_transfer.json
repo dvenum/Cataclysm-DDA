@@ -16,7 +16,8 @@
     "use_action": {
       "type": "GAS_TRANSFER",
       "charges_per_pulse": 50,
-      "turns_per_pulse": "10 s"
+      "turns_per_pulse": "10 s",
+      "ammotype": "propane"
     },
     "qualities": [ [ "SCREW", 1 ] ],
     "melee_damage": { "bash": 2 }

@@ -4080,6 +4080,11 @@ std::optional<int> iuse::gas_transfer( Character *p, item_location &it, const tr
         return std::nullopt;
     }
     const ammotype at = src_ammo->ammo_type();
+    const std::string allowed_ammo = params.get_string( "ammotype", "propane" );
+    if( at.str() != allowed_ammo ) {
+        p->add_msg_if_player( m_info, _( "This pump only handles %s." ), allowed_ammo );
+        return std::nullopt;
+    }
 
     item_location dest = game_menus::inv::titled_filter_menu( gas_tank, *p,
                        _( "Pump gas into which tank?" ), -1,

@@ -2507,10 +2507,6 @@ void Item_factory::init()
                           { { "gas_per_pulse", iuse_params::kind::integer },
                             { "battery_per_pulse", iuse_params::kind::integer },
                             { "turns_per_pulse", iuse_params::kind::duration } } );
-    add_iuse_with_params( "GAS_TRANSFER", &iuse::gas_transfer,
-                          { { "charges_per_pulse", iuse_params::kind::integer },
-                            { "turns_per_pulse", iuse_params::kind::duration },
-                            { "ammotype", iuse_params::kind::string } } );
     add_iuse( "GEIGER", &iuse::geiger );
     add_iuse( "GEIGER_ACTIVE", &iuse::geiger_active );
     add_iuse( "GRANADE_ACT", &iuse::granade_act );

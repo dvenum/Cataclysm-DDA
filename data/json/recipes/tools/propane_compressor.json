@@ -13,7 +13,8 @@
     "reversible": true,
     "book_learn": [ [ "mag_electronics", 4 ], [ "textbook_electronics", 2 ] ],
     "components": [
-      [ [ "propane_transfer_pump", 1 ] ],
+      [ [ "hand_pump", 1 ] ],
+      [ [ "hose", 2 ], [ "makeshift_hose", 2 ] ],
       [ [ "motor_micro", 2 ] ],
       [ [ "circuit", 1 ] ],
       [ [ "wire", 4 ], [ "cable", 2 ] ],

@@ -126,7 +126,7 @@ static const activity_id ACT_AUTODRIVE( "ACT_AUTODRIVE" );
 static const activity_id ACT_EXECUTION( "ACT_EXECUTION" );
 static const activity_id ACT_FISH( "ACT_FISH" );
 static const activity_id ACT_GAME( "ACT_GAME" );
-static const activity_id ACT_GAS_TRANSFER( "ACT_GAS_TRANSFER" );
+static const activity_id ACT_GAS_COMPRESS( "ACT_GAS_COMPRESS" );
 static const activity_id ACT_HAND_CRANK( "ACT_HAND_CRANK" );
 static const activity_id ACT_HEATING( "ACT_HEATING" );
 static const activity_id ACT_MEDITATE( "ACT_MEDITATE" );
@@ -6057,7 +6057,7 @@ bool Character::can_use_floor_warmth() const
            has_activity( ACT_FISH ) ||
            has_activity( ACT_GAME ) ||
            has_activity( ACT_HAND_CRANK ) ||
-           has_activity( ACT_GAS_TRANSFER ) ||
+           has_activity( ACT_GAS_COMPRESS ) ||
            has_activity( ACT_HEATING ) ||
            has_activity( ACT_VIBE ) ||
            has_activity( ACT_TRY_SLEEP ) ||

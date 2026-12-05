@@ -6,7 +6,7 @@
     "category": "tools",
     "name": { "str": "propane compressor" },
     "description": "A compact compressor for moving propane between tanks.  Load a propane cylinder and a charged tool battery into their ports, then activate it to pick a receiver - a loose tank or a vehicle's gas tank.  It keeps running until the receiver is full, the cylinder empties or the battery dies.",
-    "weight": "3400 g",
+    "weight": "2700 g",
     "volume": "4000 ml",
     "price": "120 USD",
     "price_postapoc": "30 USD",

@@ -71,11 +71,6 @@
   },
   {
     "type": "item_action",
-    "id": "GAS_TRANSFER",
-    "name": { "str": "Transfer gas" }
-  },
-  {
-    "type": "item_action",
     "id": "GAS_COMPRESS",
     "name": { "str": "Compress gas into a tank" }
   },

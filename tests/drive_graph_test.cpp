@@ -67,8 +67,11 @@ TEST_CASE( "drive_graph_is_drivable_terrain", "[drive_graph]" )
 TEST_CASE( "drive_graph_diamond_interchange_connectivity", "[drive_graph][autodrive]" )
 {
 	// Place a real diamond interchange (cell layout copied from a live save).
-	const int bx = 500;
-	const int by = 500;
+	// Coordinates must not overlap regions other tests generate: MAPBUFFER
+	// keeps already-generated submaps, so a reused spot would feed the graph
+	// stale terrain from a previous test's overmap layout.
+	const int bx = 900;
+	const int by = 900;
 	for( const auto &cell : diamond_cells_north ) {
 		overmap_buffer.ter_set( tripoint_abs_omt( bx + cell.first.x,
 		                    by + cell.first.y, 0 ), oter_id( cell.second ) );

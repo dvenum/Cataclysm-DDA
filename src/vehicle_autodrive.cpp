@@ -25,6 +25,7 @@
 #include "cuboid_rectangle.h"
 #include "cursesdef.h"
 #include "debug.h"
+#include "drive_graph.h"
 #include "enums.h"
 #include "flood_fill.h"
 #include "hash_utils.h"
@@ -152,6 +153,13 @@
 static const ter_str_id ter_t_open_air( "t_open_air" );
 
 static constexpr int OMT_SIZE = coords::map_squares_per( coords::omt );
+// Highway-special routing (try_special_route_goal): how far ahead along the
+// drive_graph path the carrot goal is placed, how far to search for the
+// nearest graph node around the vehicle, and the z-level margin around the
+// vehicle's level covered by the graph.
+static constexpr int SPECIAL_CARROT_DIST = 14;
+static constexpr int SPECIAL_NEAR_RING = 30;
+static constexpr int SPECIAL_Z_MARGIN = 3;
 static constexpr int NAV_MAP_NUM_OMT = 2;
 static constexpr int NAV_MAP_SIZE_X = NAV_MAP_NUM_OMT * OMT_SIZE;
 // The nav window is two OMTs tall (one either side of the overmap path's
@@ -445,6 +453,10 @@ class vehicle::autodrive_controller
         // pinned at a dead end falls back to braking/replanning instead of
         // creeping in place forever. Reset together with relaxed_goal_zone.
         mutable int progress_fallback_best = std::numeric_limits<int>::max();
+        // Once ordinary goal edges prove unreachable inside a highway
+        // special, keep routing through the drive_graph for the rest of the
+        // traversal instead of retrying the OMT-level plan every turn.
+        bool prefer_special_goal = false;
         // Arms the best-effort creep fallback in compute_path. do_autodrive
         // sets this only after replan_overmap_path() reports the route
         // cannot be improved, so ordinary local A* failures keep the normal
@@ -489,6 +501,32 @@ class vehicle::autodrive_controller
         vehicle_profile compute_profile( map &here, orientation facing ) const;
         void compute_valid_positions();
         void compute_goal_zone( map &here );
+        // Highway-special (interchange) routing: when the overmap route
+        // traverses oter_flags::highway_special cells, the OMT-level plan
+        // cannot express which ramp sequence connects entry to exit. Route
+        // through a tile-level drive_graph instead and aim the nav goal at
+        // a carrot along the graph path. Returns true when goal_zone was
+        // filled by the special route.
+        bool try_special_route_goal();
+        void rebuild_special_route();
+        // Cached drive_graph + BFS-to-exit tree for the current special
+        // traversal; rebuilt whenever the region/exit/params change.
+        struct special_route_cache {
+            bool valid = false;
+            tripoint_abs_omt region_min;
+            tripoint_abs_omt region_max;
+            int z_min = 0;
+            int z_max = 0;
+            tripoint_abs_omt gate_omt;
+            tripoint_abs_omt exit_omt;
+            uint32_t crossing_mask = 0;
+            drive_graph::nav_params params;
+            drive_graph::graph graph;
+            // BFS tree rooted at the exit crossings: pred[node] is the next
+            // hop toward the exit.
+            std::unordered_map<tripoint_abs_ms, tripoint_abs_ms> pred;
+        };
+        special_route_cache special_rt;
         void precompute_data( map &here );
         bool check_greedy_mode();
         scored_address compute_node_score( const node_address &addr, const navigation_node &node ) const;
@@ -1084,9 +1122,293 @@ void vehicle::autodrive_controller::compute_valid_positions()
     }
 }
 
+void vehicle::autodrive_controller::rebuild_special_route()
+{
+    const auto &path = driver.omt_path;
+    // Recompute the exit the same way try_special_route_goal does; the
+    // caller guarantees it exists.
+    int exit_idx = -1;
+    for( int i = static_cast<int>( path.size() ) - 1; i >= 0; i-- ) {
+        if( !overmap_buffer.ter( path[i] )->is_highway_special() ) {
+            exit_idx = i;
+            break;
+        }
+    }
+    cata_assert( exit_idx >= 0 );
+    const tripoint_abs_omt exit_omt = path[exit_idx];
+    const tripoint_abs_omt gate_omt =
+        exit_idx == static_cast<int>( path.size() ) - 1 ? data.current_omt : path[exit_idx + 1];
+
+    // Region: every special cell still ahead on the path, plus the gate and
+    // exit OMTs, plus a one-OMT margin so entry/exit edges are inside.
+    int rmin_x = std::numeric_limits<int>::max();
+    int rmin_y = std::numeric_limits<int>::max();
+    int rmax_x = std::numeric_limits<int>::min();
+    int rmax_y = std::numeric_limits<int>::min();
+    const auto extend = [&]( const tripoint_abs_omt &o ) {
+        rmin_x = std::min( rmin_x, o.x() );
+        rmin_y = std::min( rmin_y, o.y() );
+        rmax_x = std::max( rmax_x, o.x() );
+        rmax_y = std::max( rmax_y, o.y() );
+    };
+    for( int i = exit_idx + 1; i < static_cast<int>( path.size() ); i++ ) {
+        extend( path[i] );
+    }
+    extend( gate_omt );
+    extend( exit_omt );
+    extend( data.current_omt );
+
+    const int veh_z = driven_veh.pos_abs().z();
+    const int z_min = std::max( veh_z - SPECIAL_Z_MARGIN, -OVERMAP_DEPTH );
+    const int z_max = std::min( veh_z + SPECIAL_Z_MARGIN, OVERMAP_HEIGHT );
+
+    special_rt.region_min = tripoint_abs_omt( rmin_x - 1, rmin_y - 1, 0 );
+    special_rt.region_max = tripoint_abs_omt( rmax_x + 1, rmax_y + 1, 0 );
+    special_rt.z_min = z_min;
+    special_rt.z_max = z_max;
+    special_rt.gate_omt = gate_omt;
+    special_rt.exit_omt = exit_omt;
+    special_rt.params = { data.land_ok, data.water_ok, data.air_ok };
+
+    drive_graph::ensure_generated( special_rt.region_min, special_rt.region_max );
+    special_rt.graph = drive_graph::graph::build( special_rt.region_min,
+                           special_rt.region_max, z_min, z_max, special_rt.params );
+
+    // Seed the BFS at every drivable node on the exit edge described by the
+    // road crossing mask: bit t is the offset along the edge (west->east on
+    // N/S edges, north->south on E/W edges); both sides of the boundary are
+    // seeded so the tree reaches whichever carriageway the road uses.
+    const std::optional<uint32_t> crossing =
+        overmap_buffer.road_edge_crossing_mask( gate_omt, exit_omt );
+    const uint32_t crossing_mask = crossing ? *crossing : 0;
+    special_rt.crossing_mask = crossing_mask;
+    const point_abs_ms gate_origin = project_to<coords::ms>( gate_omt ).xy();
+    const point_abs_ms exit_origin = project_to<coords::ms>( exit_omt ).xy();
+    const point d = ( exit_omt - gate_omt ).raw().xy();
+    std::vector<tripoint_abs_ms> sources;
+    std::unordered_set<tripoint_abs_ms> seen_sources;
+    for( int t = 0; t < OMT_SIZE; t++ ) {
+        if( ( crossing_mask & ( 1u << t ) ) == 0 ) {
+            continue;
+        }
+        // (x, y) tile coords on the gate side and on the exit side of the
+        // shared edge.
+        int gate_x = 0;
+        int gate_y = 0;
+        int exit_x = 0;
+        int exit_y = 0;
+        if( d.y == 1 ) {          // exit is south of gate: edge runs E-W
+            gate_x = gate_origin.x() + t;
+            gate_y = gate_origin.y() + OMT_SIZE - 1;
+            exit_x = exit_origin.x() + t;
+            exit_y = exit_origin.y();
+        } else if( d.y == -1 ) {  // exit is north of gate
+            gate_x = gate_origin.x() + t;
+            gate_y = gate_origin.y();
+            exit_x = exit_origin.x() + t;
+            exit_y = exit_origin.y() + OMT_SIZE - 1;
+        } else if( d.x == 1 ) {   // exit is east of gate: edge runs N-S
+            gate_x = gate_origin.x() + OMT_SIZE - 1;
+            gate_y = gate_origin.y() + t;
+            exit_x = exit_origin.x();
+            exit_y = exit_origin.y() + t;
+        } else {                  // exit is west of gate
+            gate_x = gate_origin.x();
+            gate_y = gate_origin.y() + t;
+            exit_x = exit_origin.x() + OMT_SIZE - 1;
+            exit_y = exit_origin.y() + t;
+        }
+        const std::array<point, 2> edge_pts = {
+            point( gate_x, gate_y ), point( exit_x, exit_y )
+        };
+        for( const point &xy : edge_pts ) {
+            for( int z = z_min; z <= z_max; z++ ) {
+                const tripoint_abs_ms node( xy.x, xy.y, z );
+                if( special_rt.graph.contains( node ) &&
+                    seen_sources.insert( node ).second ) {
+                    sources.push_back( node );
+                }
+            }
+        }
+    }
+    special_rt.pred.clear();
+    std::queue<tripoint_abs_ms> bfs;
+    for( const tripoint_abs_ms &src : sources ) {
+        special_rt.pred[src] = src;
+        bfs.push( src );
+    }
+    while( !bfs.empty() ) {
+        const tripoint_abs_ms cur = bfs.front();
+        bfs.pop();
+        for( const tripoint_abs_ms &nb : special_rt.graph.neighbors( cur ) ) {
+            if( special_rt.pred.find( nb ) == special_rt.pred.end() ) {
+                special_rt.pred[nb] = cur;
+                bfs.push( nb );
+            }
+        }
+    }
+    special_rt.valid = true;
+}
+
+bool vehicle::autodrive_controller::try_special_route_goal()
+{
+    if( !data.land_ok ) {
+        return false;
+    }
+    const auto &path = driver.omt_path;
+    const bool cur_special = overmap_buffer.ter( data.current_omt )->is_highway_special();
+    const bool next_special = overmap_buffer.ter( data.next_omt )->is_highway_special();
+    if( !cur_special && !next_special ) {
+        if( special_rt.valid ) {
+            special_rt = special_route_cache();
+        }
+        return false;
+    }
+
+    // The route leaves the special at the first non-special cell scanning
+    // the remaining path from the next hop toward the destination.
+    int exit_idx = -1;
+    for( int i = static_cast<int>( path.size() ) - 1; i >= 0; i-- ) {
+        if( !overmap_buffer.ter( path[i] )->is_highway_special() ) {
+            exit_idx = i;
+            break;
+        }
+    }
+    if( exit_idx < 0 ) {
+        return false; // the destination itself is inside the special
+    }
+    const tripoint_abs_omt exit_omt = path[exit_idx];
+    const tripoint_abs_omt gate_omt =
+        exit_idx == static_cast<int>( path.size() ) - 1 ? data.current_omt : path[exit_idx + 1];
+    const point gate_to_exit = ( exit_omt - gate_omt ).raw().xy();
+    if( std::abs( gate_to_exit.x ) + std::abs( gate_to_exit.y ) != 1 ) {
+        return false;
+    }
+    const std::optional<uint32_t> crossing =
+        overmap_buffer.road_edge_crossing_mask( gate_omt, exit_omt );
+    if( !crossing || *crossing == 0 ) {
+        return false;
+    }
+
+    // Rebuild the cached graph/tree when the traversal changed. Only the
+    // gate/exit/z/params key the cache: the region always covers the whole
+    // special block ahead of the vehicle, so it can only shrink as the
+    // vehicle advances -- never needs a rebuild for that alone.
+    const int veh_z = driven_veh.pos_abs().z();
+    const int z_min = std::max( veh_z - SPECIAL_Z_MARGIN, -OVERMAP_DEPTH );
+    const int z_max = std::min( veh_z + SPECIAL_Z_MARGIN, OVERMAP_HEIGHT );
+    const drive_graph::nav_params params{ data.land_ok, data.water_ok, data.air_ok };
+    const bool same = special_rt.valid &&
+                      special_rt.gate_omt == gate_omt && special_rt.exit_omt == exit_omt &&
+                      special_rt.crossing_mask == *crossing &&
+                      special_rt.z_min == z_min && special_rt.z_max == z_max &&
+                      special_rt.params.land_ok == params.land_ok &&
+                      special_rt.params.water_ok == params.water_ok &&
+                      special_rt.params.air_ok == params.air_ok;
+    if( !same ) {
+        rebuild_special_route();
+        if( !special_rt.valid ) {
+            return false;
+        }
+    }
+    if( special_rt.graph.empty() ) {
+        return false;
+    }
+
+    // Snap the vehicle onto the graph, then walk the BFS tree toward the
+    // exit; the carrot ~SPECIAL_CARROT_DIST hops ahead becomes the goal.
+    const tripoint_abs_ms veh_pos = driven_veh.pos_abs();
+    tripoint_abs_ms start;
+    bool found = special_rt.graph.nearest_node( veh_pos, SPECIAL_NEAR_RING, start );
+    for( int dz = -1; !found && dz <= 1; dz += 2 ) {
+        const tripoint_abs_ms shifted( veh_pos.x(), veh_pos.y(), veh_pos.z() + dz );
+        found = special_rt.graph.nearest_node( shifted, SPECIAL_NEAR_RING, start );
+    }
+    if( !found ) {
+        return false;
+    }
+    std::vector<tripoint_abs_ms> chain;
+    for( tripoint_abs_ms cur = start;; ) {
+        chain.push_back( cur );
+        const auto it = special_rt.pred.find( cur );
+        if( it == special_rt.pred.end() || it->second == cur ||
+            chain.size() > SPECIAL_CARROT_DIST + 8 ) {
+            break;
+        }
+        cur = it->second;
+    }
+    // Pick the furthest chain node still inside the nav view window.
+    tripoint_abs_ms carrot;
+    int carrot_idx = -1;
+    for( int i = static_cast<int>( chain.size() ) - 1; i >= 0; i-- ) {
+        const point view_pt = data.to_view( chain[i] );
+        if( data.view_bounds.contains( view_pt ) ) {
+            carrot = chain[i];
+            carrot_idx = i;
+            break;
+        }
+    }
+    if( carrot_idx < 0 ) {
+        return false;
+    }
+    const point view_pt = data.to_view( carrot );
+    const point nav_pt = data.nav_to_view.inverse().transform( view_pt );
+    if( !data.nav_bounds.contains( nav_pt ) ) {
+        return false;
+    }
+    // Require the arrival heading to match the graph path direction: in a
+    // narrow corridor a carrot reached while facing across the road leaves
+    // the vehicle beached, unable to steer into any valid position.
+    orientation goal_dir = orientation::d0;
+    if( carrot_idx >= 1 ) {
+        const tripoint_abs_ms &prev = chain[carrot_idx - 1];
+        // facing_dir is expressed in nav space, which is rotated by
+        // -nav_to_map.rotation relative to map space.
+        const orientation map_dir =
+            approx_orientation( carrot.x() - prev.x(), carrot.y() - prev.y() );
+        const orientation nav_rot = static_cast<orientation>(
+                                        static_cast<int>( data.nav_to_map.rotation ) *
+                                        NUM_ORIENTATIONS / 4 );
+        goal_dir = map_dir - nav_rot;
+    }
+    for( int delta = -1; delta <= 1; delta++ ) {
+        const orientation dir = goal_dir + delta;
+        const node_address addr = make_node_address( nav_pt, dir );
+        if( data.valid_position( addr ) ) {
+            data.goal_zone.insert( addr );
+        }
+    }
+    if( data.goal_zone.empty() ) {
+        return false;
+    }
+    // Point the soft heuristic at the carrot as well; goal_points[0] keeps
+    // the straight-ahead aim for nodes in the current OMT column.
+    data.goal_points[1] = nav_pt;
+    DebugLog( D_INFO, D_GAME ) << "autodrive special route: carrot="
+                               << carrot.to_string() << " gate("
+                               << special_rt.gate_omt.xy().x() << ","
+                               << special_rt.gate_omt.xy().y() << ") exit("
+                               << special_rt.exit_omt.xy().x() << ","
+                               << special_rt.exit_omt.xy().y() << ")";
+    return true;
+}
+
 void vehicle::autodrive_controller::compute_goal_zone( map &here )
 {
     data.goal_zone.clear();
+    // Inside a highway special whose edge goals already failed once, route
+    // through the drive_graph instead: goal_zone becomes a carrot along the
+    // graph path to the special's exit. The preference lapses as soon as the
+    // route leaves the special cells so ordinary road driving is untouched.
+    const bool in_special =
+        overmap_buffer.ter( data.current_omt )->is_highway_special() ||
+        overmap_buffer.ter( data.next_omt )->is_highway_special();
+    if( !in_special ) {
+        prefer_special_goal = false;
+    }
+    if( prefer_special_goal && try_special_route_goal() ) {
+        return;
+    }
     DebugLog( D_INFO, D_GAME ) << "autodrive goal zone recompute: cur("
                                << data.current_omt.xy().x() << "," << data.current_omt.xy().y()
                                << ") next(" << data.next_omt.xy().x() << "," << data.next_omt.xy().y()
@@ -2412,6 +2734,14 @@ autodrive_result vehicle::do_autodrive( map &here, Character &driver )
             active_autodrive_controller->allow_progress_fallback = true;
             next_step = active_autodrive_controller->compute_next_step( here );
             active_autodrive_controller->allow_progress_fallback = false;
+        }
+        if( !next_step ) {
+            // Inside highway interchange cells the OMT-level edge goals
+            // cannot express which ramp sequence connects entry to exit;
+            // as a last resort route through the drive_graph to the
+            // special's exit.
+            active_autodrive_controller->prefer_special_goal = true;
+            next_step = active_autodrive_controller->compute_next_step( here );
         }
         if( !next_step ) {
             // message handles pathfinding failure either due to obstacles or inability to see

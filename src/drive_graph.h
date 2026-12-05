@@ -50,6 +50,9 @@ class graph {
         bool empty() const {
             return nodes_.empty();
         }
+        size_t size() const {
+            return nodes_.size();
+        }
         bool contains( const tripoint_abs_ms &p ) const;
         const std::vector<tripoint_abs_ms> &neighbors( const tripoint_abs_ms &p ) const;
 

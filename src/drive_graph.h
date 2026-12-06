@@ -53,6 +53,9 @@ class graph {
         size_t size() const {
             return nodes_.size();
         }
+        const std::unordered_set<tripoint_abs_ms> &nodes() const {
+            return nodes_;
+        }
         bool contains( const tripoint_abs_ms &p ) const;
         const std::vector<tripoint_abs_ms> &neighbors( const tripoint_abs_ms &p ) const;
 
@@ -72,5 +75,34 @@ class graph {
         std::unordered_set<tripoint_abs_ms> nodes_;
         std::unordered_map<tripoint_abs_ms, std::vector<tripoint_abs_ms>> adj_;
 };
+
+// Summary of one 4-connected cluster of highway-special OMTs found by
+// audit_region(). cells_* is the bounding box of the special cells
+// themselves; graph_* is the region the drive_graph was built over
+// (cells bbox plus a one-OMT margin).
+struct special_cluster_report {
+    tripoint_abs_omt cells_min;
+    tripoint_abs_omt cells_max;
+    tripoint_abs_omt graph_min;
+    tripoint_abs_omt graph_max;
+    size_t node_count = 0;
+    size_t edge_count = 0;
+    size_t component_count = 0;
+    size_t largest_component = 0;
+};
+
+struct region_report {
+    int special_cells = 0;
+    std::vector<special_cluster_report> clusters;
+};
+
+// Scans the inclusive OMT rectangle [min_omt, max_omt] for highway-special
+// cells (overmap_buffer.ter_existing, so unloaded overmaps are skipped),
+// groups them into 4-connected clusters and, for each cluster, generates
+// any missing submaps (ensure_generated) and builds the drive_graph over
+// the cluster bbox plus a one-OMT margin at all z-levels. Lets existing
+// saves be processed retroactively; primarily a debug aid.
+region_report audit_region( const tripoint_abs_omt &min_omt, const tripoint_abs_omt &max_omt,
+                            const nav_params &params = {} );
 
 } // namespace drive_graph

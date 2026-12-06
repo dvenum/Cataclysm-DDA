@@ -65,6 +65,7 @@
 #include "dialogue_chatbin.h"
 #include "dialogue_helpers.h"
 #include "display.h"
+#include "drive_graph.h"
 #include "effect.h"
 #include "effect_on_condition.h"
 #include "end_screen.h"
@@ -315,6 +316,7 @@ std::string enum_to_string<debug_menu::debug_menu_index>( debug_menu::debug_menu
         case debug_menu::debug_menu_index::WISHPROFICIENCY: return "WISHPROFICIENCY";
         case debug_menu::debug_menu_index::RELOAD_GPU_SHADERS: return "RELOAD_GPU_SHADERS";
         case debug_menu::debug_menu_index::SHADER_TINT_SELF_TEST: return "SHADER_TINT_SELF_TEST";
+        case debug_menu::debug_menu_index::DRIVE_GRAPH_AUDIT: return "DRIVE_GRAPH_AUDIT";
         // *INDENT-ON*
         case debug_menu::debug_menu_index::last:
             break;
@@ -1109,7 +1111,8 @@ static int map_uilist()
         { uilist_entry( debug_menu_index::MAP_EXTRA, true, 'm', _( "Spawn map extra" ) ) },
         { uilist_entry( debug_menu_index::NESTED_MAPGEN, true, 'n', _( "Spawn nested mapgen" ) ) },
         { uilist_entry( debug_menu_index::PRINT_OVERMAPS, true, 'v', _( "Print overmaps" ) ) },
-        { uilist_entry( debug_menu_index::PRINT_REGION_LAYOUT, true, 'r', _( "Print region layout" ) ) }
+        { uilist_entry( debug_menu_index::PRINT_REGION_LAYOUT, true, 'r', _( "Print region layout" ) ) },
+        { uilist_entry( debug_menu_index::DRIVE_GRAPH_AUDIT, true, 'd', _( "Drive graph audit" ) ) }
     };
 
     return uilist( _( "Map…" ), uilist_initializer );
@@ -4185,6 +4188,49 @@ static void print_overmaps()
     }
 }
 
+static void drive_graph_audit()
+{
+    const tripoint_abs_omt cur = get_avatar().pos_abs_omt();
+    const std::string cur_str = string_format( "%d,%d,%d", cur.x(), cur.y(), cur.z() );
+    string_input_popup_imgui pop1( 50, cur_str );
+    pop1.set_description( _( "Top-left OMT?" ) );
+    std::optional<tripoint_abs_omt> p1 = pop1.query_coordinate();
+    if( !p1 ) {
+        return;
+    }
+    string_input_popup_imgui pop2( 50, cur_str );
+    pop2.set_description( _( "Bottom-right OMT?" ) );
+    std::optional<tripoint_abs_omt> p2 = pop2.query_coordinate();
+    if( !p2 ) {
+        return;
+    }
+    if( p1->z() != p2->z() ) {
+        popup( _( "z-values must match!  (provided %d, %d)" ), p1->z(), p2->z() );
+        return;
+    }
+    if( p1->x() > p2->x() || p1->y() > p2->y() ) {
+        popup( _( "Second point was not bottom-left!" ) );
+        return;
+    }
+    if( static_cast<int64_t>( p2->x() - p1->x() + 1 ) * ( p2->y() - p1->y() + 1 ) > 4096 ) {
+        popup( _( "Region too large (max 4096 OMTs)." ) );
+        return;
+    }
+
+    const drive_graph::region_report rep = drive_graph::audit_region( *p1, *p2 );
+    add_msg( m_debug, _( "drive_graph audit %s..%s: %d special cells, %d clusters" ),
+             p1->to_string(), p2->to_string(), rep.special_cells,
+             static_cast<int>( rep.clusters.size() ) );
+    for( const drive_graph::special_cluster_report &c : rep.clusters ) {
+        add_msg( m_debug, _( "  cells %d,%d..%d,%d -> graph %d,%d..%d,%d: %d nodes, %d edges, "
+                             "%d components (largest %d)" ),
+                 c.cells_min.x(), c.cells_min.y(), c.cells_max.x(), c.cells_max.y(),
+                 c.graph_min.x(), c.graph_min.y(), c.graph_max.x(), c.graph_max.y(),
+                 static_cast<int>( c.node_count ), static_cast<int>( c.edge_count ),
+                 static_cast<int>( c.component_count ), static_cast<int>( c.largest_component ) );
+    }
+}
+
 static void run_imgui_demo()
 {
     imgui_demo_ui demo;
@@ -4610,6 +4656,13 @@ const std::vector<debug_action_entry> &all_actions()
             debug_menu_index::PRINT_REGION_LAYOUT, translate_marker( "Print region layout" ), "overmap region layout dump", "Map", []()
             {
                 overmap_buffer.print_region_layout();
+            }
+        },
+        {
+            debug_menu_index::DRIVE_GRAPH_AUDIT, translate_marker( "Drive graph audit" ),
+            "drive graph audit highway interchange ramp connectivity overmap", "Map", []()
+            {
+                drive_graph_audit();
             }
         },
 

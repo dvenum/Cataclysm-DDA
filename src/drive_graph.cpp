@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <queue>
+#include <set>
 
 #include "calendar.h"
 #include "flag.h"
@@ -11,6 +12,7 @@
 #include "map_scale_constants.h"
 #include "mapbuffer.h"
 #include "mapdata.h"
+#include "overmapbuffer.h"
 #include "submap.h"
 #include "type_id.h"
 
@@ -249,6 +251,96 @@ bool graph::nearest_node( const tripoint_abs_ms &p, int max_ring,
         }
     }
     return false;
+}
+
+region_report audit_region( const tripoint_abs_omt &min_omt, const tripoint_abs_omt &max_omt,
+                            const nav_params &params )
+{
+    region_report rep;
+
+    // Collect highway-special cells in the requested rectangle.
+    std::set<std::pair<int, int>> special;
+    for( int x = min_omt.x(); x <= max_omt.x(); x++ ) {
+        for( int y = min_omt.y(); y <= max_omt.y(); y++ ) {
+            const tripoint_abs_omt omt( x, y, 0 );
+            if( overmap_buffer.ter_existing( omt )->is_highway_special() ) {
+                special.emplace( x, y );
+                rep.special_cells++;
+            }
+        }
+    }
+
+    // Group into 4-connected clusters via flood fill.
+    static const std::array<std::pair<int, int>, 4> dirs = { {
+        { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }
+    } };
+    while( !special.empty() ) {
+        std::vector<std::pair<int, int>> cluster;
+        std::queue<std::pair<int, int>> q;
+        const auto seed = *special.begin();
+        special.erase( seed );
+        q.push( seed );
+        while( !q.empty() ) {
+            const auto cur = q.front();
+            q.pop();
+            cluster.push_back( cur );
+            for( const auto &d : dirs ) {
+                const std::pair<int, int> nb{ cur.first + d.first, cur.second + d.second };
+                if( special.erase( nb ) > 0 ) {
+                    q.push( nb );
+                }
+            }
+        }
+
+        special_cluster_report cr;
+        cr.cells_min = tripoint_abs_omt( cluster.front().first, cluster.front().second, 0 );
+        cr.cells_max = cr.cells_min;
+        for( const auto &c : cluster ) {
+            cr.cells_min.x() = std::min( cr.cells_min.x(), c.first );
+            cr.cells_min.y() = std::min( cr.cells_min.y(), c.second );
+            cr.cells_max.x() = std::max( cr.cells_max.x(), c.first );
+            cr.cells_max.y() = std::max( cr.cells_max.y(), c.second );
+        }
+        // One-OMT margin so entry/exit edges are inside the graph region.
+        cr.graph_min = tripoint_abs_omt( cr.cells_min.x() - 1, cr.cells_min.y() - 1, 0 );
+        cr.graph_max = tripoint_abs_omt( cr.cells_max.x() + 1, cr.cells_max.y() + 1, 0 );
+
+        ensure_generated( cr.graph_min, cr.graph_max );
+        const graph g = graph::build( cr.graph_min, cr.graph_max,
+                               -OVERMAP_DEPTH, OVERMAP_HEIGHT, params );
+        cr.node_count = g.size();
+        for( const tripoint_abs_ms &n : g.nodes() ) {
+            cr.edge_count += g.neighbors( n ).size();
+        }
+        cr.edge_count /= 2;
+
+        // Connected components via BFS over the node set.
+        std::unordered_set<tripoint_abs_ms> seen;
+        for( const tripoint_abs_ms &start : g.nodes() ) {
+            if( !seen.insert( start ).second ) {
+                continue;
+            }
+            cr.component_count++;
+            size_t comp_size = 0;
+            std::queue<tripoint_abs_ms> comp_q;
+            comp_q.push( start );
+            while( !comp_q.empty() ) {
+                const tripoint_abs_ms cur = comp_q.front();
+                comp_q.pop();
+                comp_size++;
+                for( const tripoint_abs_ms &nb : g.neighbors( cur ) ) {
+                    if( seen.insert( nb ).second ) {
+                        comp_q.push( nb );
+                    }
+                }
+            }
+            cr.largest_component = std::max( cr.largest_component, comp_size );
+        }
+
+        rep.clusters.push_back( cr );
+    }
+
+    return rep;
 }
 
 } // namespace drive_graph

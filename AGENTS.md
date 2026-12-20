@@ -34,3 +34,7 @@
 - `tests/cata_test` lands non-executable after link; `chmod +x` before running.
 - Nav planner window is `NAV_MAP_NUM_OMT` x `NAV_MAP_SIZE_Y` (2 OMTs tall after the curve fix); roads drifting >1 OMT perpendicular to travel need the wider window.
 - Overmap road edge masks live in `src/overmapbuffer.cpp`: `SLANT_CW/CC`, `HW_*_MASKS` tables (decoded from `data/json/mapgen/highway/specials/*.json` rows, pavement within 2 tiles of border = edge), `road_*` letter suffixes. `road_edge_mask_for_oter` feeds `repair_travel_path_for_roads`.
+
+## Pending: re-apply LLM-reverted fixes
+
+Three fixes were reverted upstream because the author used an LLM (reverts 277325bd45, db3e206bba, 9561bda414 — PRs #89996, #89998, #90000). The reverts stay in history, but the fixes must be RE-APPLIED on top once the current merge is green. Ready-to-apply patches are saved in `Audit/reverted-upstream-fixes/`: 1-stove-light.patch (iexamine firestarter flag logic), 2-test-fixes.patch (8 test isolation fixes + msvc proj), 3-camp-rename.patch (overmap_buffer.find_camp -> om.find_camp + test world cleanup). Verify they still apply cleanly at that point — upstream may have re-landed equivalents.

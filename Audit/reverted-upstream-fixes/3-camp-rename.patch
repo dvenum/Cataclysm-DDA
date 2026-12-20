@@ -1,0 +1,40 @@
+diff --git a/src/overmap_special_fixed.cpp b/src/overmap_special_fixed.cpp
+index e23aee4f0e..a01b27b972 100644
+--- a/src/overmap_special_fixed.cpp
++++ b/src/overmap_special_fixed.cpp
+@@ -272,7 +272,7 @@ special_placement_result fixed_overmap_special_data::place(
+                 // This always results in z=0, but pos() doesn't return z-level information...
+                 tripoint_abs_omt camp_loc =  {project_combine( om.pos(), location.xy() ), 0};
+                 get_map().add_camp( camp_loc, "faction_camp", false );
+-                std::optional<basecamp *> bcp = overmap_buffer.find_camp( camp_loc.xy() );
++                std::optional<basecamp *> bcp = om.find_camp( camp_loc.xy() );
+                 if( !bcp ) {
+                     debugmsg( "Camp placement during special generation failed at %s", camp_loc.to_string() );
+                 } else {
+diff --git a/src/overmap_special_mutable.cpp b/src/overmap_special_mutable.cpp
+index 9dd4208955..5e2d1cd415 100644
+--- a/src/overmap_special_mutable.cpp
++++ b/src/overmap_special_mutable.cpp
+@@ -809,7 +809,7 @@ special_placement_result mutable_overmap_special_data::place(
+         if( ter.camp_owner.has_value() ) {
+             tripoint_abs_omt camp_loc =  {project_combine( om.pos(), pos.xy() ), pos.z()};
+             get_map().add_camp( camp_loc, "faction_camp", false );
+-            std::optional<basecamp *> bcp = overmap_buffer.find_camp( camp_loc.xy() );
++            std::optional<basecamp *> bcp = om.find_camp( camp_loc.xy() );
+             if( !bcp ) {
+                 debugmsg( "Camp placement during special generation failed at %s", camp_loc.to_string() );
+             } else {
+diff --git a/tests/test_main.cpp b/tests/test_main.cpp
+index 3039b52f92..4449a93415 100644
+--- a/tests/test_main.cpp
++++ b/tests/test_main.cpp
+@@ -145,6 +145,9 @@ static void init_global_game_state( const std::vector<mod_id> &mods,
+ #else
+     const std::string test_world_name = "Test World 测试世界";
+ #endif
++    if( world_generator->has_world( test_world_name ) ) {
++        world_generator->delete_world( test_world_name, true );
++    }
+     WORLD *test_world = world_generator->make_new_world( test_world_name, mods );
+     cata_assert( test_world != nullptr );
+     world_generator->set_active_world( test_world );

@@ -1,0 +1,25 @@
+commit a62e436400ce8479562a2781154a407e5eec6c55
+Author: JuGGerNaunT <hrono8desmond15@yandex.ru>
+Date:   Thu Dec 17 15:34:03 2026 +0100
+
+    fixed wooden stove issue with light source (#89996)
+
+diff --git a/src/iexamine.cpp b/src/iexamine.cpp
+index cf435d7669..c2fd631e33 100644
+--- a/src/iexamine.cpp
++++ b/src/iexamine.cpp
+@@ -3133,12 +3133,12 @@ static VisitResponse add_firestarter( item_location it,
+                                       std::multimap<int, item_location> &firestarters,
+                                       Character &you, const tripoint_bub_ms &examp )
+ {
+-    if( !it->has_flag( flag_FIRESTARTER ) || !it->has_flag( flag_FIRE ) ) {
++    if( !it->has_flag( flag_FIRESTARTER ) && !it->has_flag( flag_FIRE ) ) {
+         return VisitResponse::NEXT;
+     }
+ 
+     const use_function *usef = it->type->get_use( "firestarter" );
+-    if( usef != nullptr && usef->get_actor_ptr() != nullptr ) {
++    if( usef == nullptr || usef->get_actor_ptr() == nullptr ) {
+         return VisitResponse::NEXT;
+     }
+ 

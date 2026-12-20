@@ -1,0 +1,209 @@
+diff --git a/msvc-full-features/Cataclysm-test-vcpkg-static.vcxproj b/msvc-full-features/Cataclysm-test-vcpkg-static.vcxproj
+index 465fb5aafc..c0a7f90de0 100644
+--- a/msvc-full-features/Cataclysm-test-vcpkg-static.vcxproj
++++ b/msvc-full-features/Cataclysm-test-vcpkg-static.vcxproj
+@@ -199,4 +199,20 @@
+   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+   <ImportGroup Label="ExtensionTargets">
+   </ImportGroup>
++  <PropertyGroup>
++    <TestPo>..\data\mods\TEST_DATA\lang\po\ru.po</TestPo>
++    <TestMo>..\data\mods\TEST_DATA\lang\mo\ru\LC_MESSAGES\TEST_DATA.mo</TestMo>
++  </PropertyGroup>
++  <Target Name="CompileTestTranslations" AfterTargets="Build" Inputs="$(TestPo)" Outputs="$(TestMo)">
++    <Exec Command="where msgfmt" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
++      <Output TaskParameter="ExitCode" PropertyName="MsgfmtLookupExitCode" />
++    </Exec>
++    <PropertyGroup>
++      <Msgfmt Condition="'$(MsgfmtLookupExitCode)' == '0'">msgfmt</Msgfmt>
++      <Msgfmt Condition="'$(Msgfmt)' == '' And Exists('$(ProgramW6432)\Git\usr\bin\msgfmt.exe')">$(ProgramW6432)\Git\usr\bin\msgfmt.exe</Msgfmt>
++    </PropertyGroup>
++    <Warning Condition="'$(Msgfmt)' == ''" Text="msgfmt not found, $(TestMo) was not built and translation tests will fail. Install Git for Windows or add gettext to PATH." />
++    <MakeDir Condition="'$(Msgfmt)' != ''" Directories="$([System.IO.Path]::GetDirectoryName('$(TestMo)'))" />
++    <Exec Condition="'$(Msgfmt)' != ''" Command="&quot;$(Msgfmt)&quot; -f -o &quot;$(TestMo)&quot; &quot;$(TestPo)&quot;" />
++  </Target>
+ </Project>
+diff --git a/tests/debug_capture_test.cpp b/tests/debug_capture_test.cpp
+index 8b6afc2060..e44a43ab14 100644
+--- a/tests/debug_capture_test.cpp
++++ b/tests/debug_capture_test.cpp
+@@ -12,6 +12,7 @@
+ #include "cata_catch.h"
+ #include "debug.h"
+ #include "debug_capture.h"
++#include "path_info.h"
+ 
+ TEST_CASE( "capture_json_escape_round_trip", "[debug_capture]" )
+ {
+@@ -100,7 +101,7 @@ TEST_CASE( "capture_jsonl_byte_counter_rebase_on_existing_file", "[debug_capture
+ {
+     // Write a placeholder file, then attach JSONL output to it -- the byte
+     // counter should reflect existing file size, not zero.
+-    const std::string path = "test_jsonl_rebase.jsonl";
++    const std::string path = PATH_INFO::user_dir() + "test_jsonl_rebase.jsonl";
+     {
+         std::ofstream pre( path, std::ios::trunc );
+         for( int i = 0; i < 100; i++ ) {
+@@ -117,13 +118,14 @@ TEST_CASE( "capture_jsonl_byte_counter_rebase_on_existing_file", "[debug_capture
+     cap.flush_trace_file();
+     // Verify file size grew vs placeholder size (counter was rebased; new
+     // line appended).
+-    std::ifstream f( path, std::ios::ate );
+-    const auto sz = f.tellg();
+-    CHECK( sz > 100 );
++    {
++        std::ifstream f( path, std::ios::ate );
++        const auto sz = f.tellg();
++        CHECK( sz > 100 );
++    }
+     cap.settings().trace_file.enabled = false;
+     cap.on_game_shutdown();
+-    const int rm_rc = std::remove( path.c_str() );
+-    ( void )rm_rc;
++    CHECK( std::remove( path.c_str() ) == 0 );
+ }
+ 
+ TEST_CASE( "capture_json_escape_produces_valid_json", "[debug_capture]" )
+@@ -175,7 +177,7 @@ TEST_CASE( "capture_resize_feed_generation", "[debug_capture]" )
+ 
+ TEST_CASE( "capture_trace_file_rotation", "[debug_capture]" )
+ {
+-    const std::string base = "test_trace_rotate.jsonl";
++    const std::string base = PATH_INFO::user_dir() + "test_trace_rotate.jsonl";
+     const std::string r1 = base + ".1";
+     const std::string r2 = base + ".2";
+     const std::string r2_tmp = r2 + ".tmp";
+@@ -197,10 +199,12 @@ TEST_CASE( "capture_trace_file_rotation", "[debug_capture]" )
+     cap.push_debug_log( debugmode::DF_GAME, "second" );
+     cap.flush_trace_file();
+     // base rolled to .1; no stray .tmp left behind.
+-    std::ifstream rolled( r1 );
+-    CHECK( rolled.good() );
+-    std::ifstream tmp( r2_tmp );
+-    CHECK_FALSE( tmp.good() );
++    {
++        std::ifstream rolled( r1 );
++        CHECK( rolled.good() );
++        std::ifstream tmp( r2_tmp );
++        CHECK_FALSE( tmp.good() );
++    }
+     cap.settings().trace_file.enabled = false;
+     cap.settings().trace_file.rotate_mib = 50;
+     cap.on_game_shutdown();
+@@ -209,5 +213,6 @@ TEST_CASE( "capture_trace_file_rotation", "[debug_capture]" )
+          } ) {
+         const int rc = std::remove( p.c_str() );
+         ( void )rc;
++        CHECK_FALSE( std::ifstream( p ).good() );
+     }
+ }
+diff --git a/tests/imgui_fonts_test.cpp b/tests/imgui_fonts_test.cpp
+index 31e3f29f45..a08c2fc1e8 100644
+--- a/tests/imgui_fonts_test.cpp
++++ b/tests/imgui_fonts_test.cpp
+@@ -135,6 +135,7 @@ TEST_CASE( "imgui_font_reload_crosses_a_frame", "[imgui_fonts]" )
+         ImGui::DestroyContext( ctx );
+     } );
+     ImGuiIO &io = ImGui::GetIO();
++    io.IniFilename = nullptr;
+     // as the SDL renderer backend does: the atlas may change between frames
+     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+     io.DisplaySize = ImVec2( 1080.0f, 1920.0f );
+diff --git a/tests/memorial_test.cpp b/tests/memorial_test.cpp
+index bd2c63156b..495d581e59 100644
+--- a/tests/memorial_test.cpp
++++ b/tests/memorial_test.cpp
+@@ -18,6 +18,7 @@
+ #include "event.h"
+ #include "event_bus.h"
+ #include "filesystem.h"
++#include "map_helpers.h"
+ #include "map_helpers_tests.h"
+ #include "memorial_logger.h"
+ #include "monster.h"
+@@ -97,6 +98,7 @@ TEST_CASE( "memorials", "[memorial]" )
+ {
+     memorial_logger &m = get_memorial();
+     m.clear();
++    clear_map_without_vision();
+     clear_avatar();
+     get_stats().clear();
+     get_achievements().clear();
+diff --git a/tests/reloadables_test.cpp b/tests/reloadables_test.cpp
+index 87d8ff103e..133ecbf27c 100644
+--- a/tests/reloadables_test.cpp
++++ b/tests/reloadables_test.cpp
+@@ -4,6 +4,7 @@
+ #include "cata_catch.h"
+ #include "item.h"
+ #include "item_location.h"
++#include "player_helpers.h"
+ #include "pocket_type.h"
+ #include "ret_val.h"
+ #include "type_id.h"
+@@ -13,6 +14,7 @@ static const itype_id itype_m1911( "m1911" );
+ 
+ TEST_CASE( "available_reloadables", "[ammo][pockets]" )
+ {
++    clear_avatar();
+     avatar &guy = get_avatar();
+     item_location m1911 = guy.i_add( item( itype_m1911 ) );
+     auto reloadables = guy.find_reloadables();
+diff --git a/tests/speed_description_test.cpp b/tests/speed_description_test.cpp
+index a9dfe2df98..76097d6f0d 100644
+--- a/tests/speed_description_test.cpp
++++ b/tests/speed_description_test.cpp
+@@ -3,6 +3,7 @@
+ #include <vector>
+ 
+ #include "cata_catch.h"
++#include "map_helpers.h"
+ #include "monster.h"
+ #include "mtype.h"
+ #include "player_helpers.h"
+@@ -27,6 +28,7 @@ TEST_CASE( "monster_speed_description", "[monster][speed_description]" )
+      */
+ 
+     auto get_speed_string = []( const mtype_id & mon_id ) {
++        clear_map_without_vision();
+         clear_avatar();
+         monster mon( mon_id );
+         return monster::speed_description(
+diff --git a/tests/stats_tracker_test.cpp b/tests/stats_tracker_test.cpp
+index 7bfe263ab5..4e158a4ffc 100644
+--- a/tests/stats_tracker_test.cpp
++++ b/tests/stats_tracker_test.cpp
+@@ -18,16 +18,21 @@
+ #include "event_bus.h"
+ #include "event_statistics.h"
+ #include "event_subscriber.h"
++#include "filesystem.h"
+ #include "game.h"
+ #include "map_helpers.h"
+ #include "map_helpers_tests.h"
+ #include "map_scale_constants.h"
+ #include "monster.h"
+ #include "options_helpers.h"
++#include "past_achievements_info.h"
++#include "path_info.h"
+ #include "point.h"
+ #include "stats_tracker.h"
+ #include "type_id.h"
+ 
++class cata_path;
++
+ static const event_statistic_id event_statistic_avatar_damage_taken( "avatar_damage_taken" );
+ static const event_statistic_id event_statistic_avatar_id( "avatar_id" );
+ static const event_statistic_id
+@@ -581,6 +586,11 @@ TEST_CASE( "stats_tracker_watchers", "[stats]" )
+ 
+ TEST_CASE( "achievements_tracker", "[stats]" )
+ {
++    for( const cata_path &file : get_files_from_path( ".json", PATH_INFO::achievementdir_path(),
++            true, true ) ) {
++        REQUIRE( remove_file( file ) );
++    }
++    clear_past_achievements();
+ 
+     g->start_calendar();
+ 

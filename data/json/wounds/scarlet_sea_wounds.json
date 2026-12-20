@@ -9,7 +9,7 @@
     "pain": [ 4, 8 ],
     "limb_scores": [
       { "score": "vision", "mod": 0.05 },
-      { "score": "nightvision", "value": 0.05 },
+      { "score": "night_vis", "value": 0.05 },
       { "score": "breathing", "value": 0.05 },
       { "score": "reaction", "value": 0.05 },
       { "score": "consume_liquid", "value": 0.05 },

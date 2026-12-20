@@ -1025,6 +1025,7 @@ enum class hack_result : int {
 enum class hack_type : int {
     SAFE,
     DOOR,
+    GAS,
     NONE
 };
 } // namespace
@@ -1082,8 +1083,10 @@ static hack_type get_hack_type( const tripoint_bub_ms &examp )
     map &here = get_map();
     const furn_t &xfurn_t = here.furn( examp ).obj();
     const ter_t &xter_t = here.ter( examp ).obj();
-    if( xter_t.has_examine( "cardreader" ) ||
-        xfurn_t.has_examine( "cardreader" ) ) {
+    if( xter_t.has_examine( iexamine::pay_gas ) || xfurn_t.has_examine( iexamine::pay_gas ) ) {
+        type = hack_type::GAS;
+    } else if( xter_t.has_examine( "cardreader" ) ||
+               xfurn_t.has_examine( "cardreader" ) ) {
         type = hack_type::DOOR;
     } else if( xter_t.has_examine( iexamine::gunsafe_el ) ||
                xfurn_t.has_examine( iexamine::gunsafe_el ) ) {

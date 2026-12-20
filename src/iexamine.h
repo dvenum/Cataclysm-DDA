@@ -172,6 +172,7 @@ void keg( Character &you, const tripoint_bub_ms &examp );
 void reload_furniture( Character &you, const tripoint_bub_ms &examp );
 void curtains( Character &you, const tripoint_bub_ms &examp );
 void sign( Character &you, const tripoint_bub_ms &examp );
+void pay_gas( Character &you, const tripoint_bub_ms &examp );
 void ledge( Character &you, const tripoint_bub_ms &examp );
 void autodoc( Character &you, const tripoint_bub_ms &examp );
 void attunement_altar( Character &you, const tripoint_bub_ms &examp );

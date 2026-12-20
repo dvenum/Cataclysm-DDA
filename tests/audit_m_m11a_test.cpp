@@ -503,7 +503,8 @@ TEST_CASE( "iinf-j08_gun_and_armor_events", "[audit][event][gun][armor]" )
             damage_unit du( damage_bash, 30.0f );
             std::list<item> remains;
             bool destroyed = false;
-            u.worn.absorb_damage( u, du, torso, remains, destroyed );
+            float bash_out = 0.0f;
+            u.worn.absorb_damage( u, du, torso, remains, destroyed, bash_out );
             REQUIRE_FALSE( destroyed );
         }
         REQUIRE( vest.damage() > 0 );

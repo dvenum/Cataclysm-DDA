@@ -880,7 +880,7 @@ void wound::set_healing_percentage( const double part )
     // one that never heals stays as it is, as update_wound leaves it
     wound_progress_timer *main = nullptr;
     for( wound_progress_timer &timer : progress_timer ) {
-        if( timer.get_type().has_flag( json_flag_MAIN_TIMER ) ) {
+        if( timer.get() != nullptr && timer.get()->has_flag( json_flag_MAIN_TIMER ) ) {
             main = &timer;
             break;
         }
@@ -1021,9 +1021,7 @@ wound_advance_result wound::advance_timers( const Character *who, float dt_secon
 
                 if( x_in_y( timer_proc_chance, 100 ) ) {
                     result.update.progress_to_wound = timer_type->to_wound;
-                    if( result.update.progress_to_wound.has_value() ) {
-                        result.update.delete_wound = true;
-                    }
+                    result.update.delete_wound = true;
                     result.update.message = timer_type->get_message();
                     result.update.natural_heal = timer_type->has_flag( json_flag_NATURAL_HEALING );
                     break;

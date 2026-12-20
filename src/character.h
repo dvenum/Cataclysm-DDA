@@ -2085,6 +2085,7 @@ class Character : public Creature, public visitable
         *   @returns trinary enum NONE, SOME or ALL amount consumed.
         */
         trinary consume( item_location loc, bool force = false );
+        trinary consume( item &target, bool force = false );
         trinary consume_internal( item_location &target, bool force = false );
 
         /**

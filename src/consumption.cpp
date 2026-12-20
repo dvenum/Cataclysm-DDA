@@ -2098,6 +2098,14 @@ trinary Character::consume_internal( item_location &target, bool force )
     return trinary::NONE;
 }
 
+trinary Character::consume( item &target, bool force )
+{
+    // Detached items (e.g. a copy owned by an activity actor) have no world location;
+    // item_location(item *) exists exactly for that.
+    item_location loc( &target );
+    return consume_internal( loc, force );
+}
+
 trinary Character::consume( item_location loc, bool force )
 {
     if( !loc ) {

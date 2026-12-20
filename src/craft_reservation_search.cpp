@@ -239,12 +239,6 @@ static std::optional<int> score_reservation_candidate(
 }
 
 
-static bool candidate_can_merge( const provider_candidate &cand )
-{
-    const item *it = candidate_item( cand );
-    return it != nullptr && it->made_of( phase_id::LIQUID );
-}
-
 // One candidate per merge class, so a group cannot be covered by two providers the gate
 // counts as one.  Reservation filtering has already run, so a claimed member never
 // represents its class, and a member this craft already holds keeps its own.
@@ -335,7 +329,7 @@ std::vector<provider_candidate> collapse_merge_classes(
 
     std::unordered_set<const provider_candidate *> kept_lookup( kept.begin(), kept.end() );
     std::vector<provider_candidate> out;
-    out.reserve( available.size() - dropped.size() );
+    out.reserve( kept.size() );
     // Enumeration order, which class building and the fingerprint both depend on.
     for( const provider_candidate &cand : available ) {
         if( kept_lookup.count( &cand ) > 0 ) {

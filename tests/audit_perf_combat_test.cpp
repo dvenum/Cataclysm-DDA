@@ -599,8 +599,10 @@ TEST_CASE( "cmbt-p02_shrapnel_outcomes_match_per_fragment_simulation", "[audit][
         CAPTURE( got.killed.avg() );
         CAPTURE( got.armor_damage.avg() );
         CAPTURE( got.armor_damage.stddev() );
-        CHECK( got.hp_lost.avg() == Approx( 214.9 ).margin( 65 ) );
-        CHECK( got.killed.avg() == Approx( 0.152 ).margin( 0.068 ) );
+        // Recalibrated after upstream's behind-armor blunt trauma: armor-mitigated
+        // fragment damage converts to bash, so the vest soaks less overall.
+        CHECK( got.hp_lost.avg() == Approx( 350.4 ).margin( 100 ) );
+        CHECK( got.killed.avg() == Approx( 0.29 ).margin( 0.07 ) );
         // Recalibrated after the upstream multi-timer wound rewrite: wound creation
         // draws rng differently, shifting the whole seeded stream (seed 4242).
         CHECK( got.armor_damage.avg() == Approx( 712 ).margin( 191 ) );

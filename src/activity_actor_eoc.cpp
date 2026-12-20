@@ -1937,8 +1937,8 @@ refusal start_milk( const activity_id &, Character &who, const eoc_activity_targ
         return no;
     }
     // As examining the monster: half a minute a unit, and the monster is tied for the time.
-    const int moves_per_unit = to_moves<int>( time_duration::from_minutes( 1.0 / 2 ) );
-    const int moves = std::min( fits, milkable->second ) * moves_per_unit;
+    const time_duration time_per_unit = time_duration::from_minutes( 1.0 / 2 );
+    const int target_units = std::min( fits, milkable->second );
     liquid_dest_opt dest;
     dest.dest_opt = LD_ITEM;
     dest.item_loc = container;
@@ -1947,7 +1947,7 @@ refusal start_milk( const activity_id &, Character &who, const eoc_activity_targ
         mon->add_effect( effect_tied, 1_turns, true );
     }
     const std::string name = mon->get_name();
-    who.assign_activity( milk_activity_actor( moves, moves_per_unit, mon->pos_abs(), dest,
+    who.assign_activity( milk_activity_actor( target_units, time_per_unit, mon->pos_abs(), dest,
                          temp_tie ) );
     if( !now_doing( who, { ACT_MILK } ) ) {
         if( temp_tie ) {

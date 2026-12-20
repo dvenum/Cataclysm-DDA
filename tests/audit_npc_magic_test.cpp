@@ -4,6 +4,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "creature_tracker.h"
 #include "damage.h"
 #include "debug.h"
+#include "faction.h"
 #include "flag.h"
 #include "game.h"
 #include "gun_mode.h"
@@ -65,6 +67,11 @@ static npc &audit_spawn_npc()
     get_player_character().setpos( here, audit_npc_pos );
     clear_map_and_put_player_underground();
     clear_vehicles();
+    // Ambient overmap NPCs activated by load_npcs() catch up on missed turns and can
+    // turn hostile (make_angry), which drags their whole faction's reputation down and
+    // would make the test NPC guaranteed_hostile; spells in these tests can also hit
+    // them.  Remove them so the arena contains only the test NPC.
+    clear_npcs();
     creature_tracker &creatures = get_creature_tracker();
     REQUIRE( creatures.creature_at<Creature>( audit_npc_pos ) == nullptr );
 
@@ -73,6 +80,28 @@ static npc &audit_spawn_npc()
     clear_character( guy );
     guy.setpos( here, audit_npc_pos );
     g->load_npcs();
+    // load_npcs() re-activates overmap NPCs that clear_npcs() couldn't reach; kill every
+    // NPC but the test subject so spells can't splash onto them and poison faction
+    // reputation for the next SECTION run.
+    std::vector<character_id> ambient;
+    for( npc &other : g->all_npcs() ) {
+        if( other.getID() != guy_id ) {
+            ambient.push_back( other.getID() );
+        }
+    }
+    for( const character_id &id : ambient ) {
+        if( npc *other = g->find_npc( id ) ) {
+            other->die( &here, nullptr );
+        }
+    }
+    g->cleanup_dead();
+    // Hitting an NPC makes its whole faction hate the player (npc::make_angry), and
+    // Catch2 re-runs this helper once per SECTION: without a reset the second section
+    // would spawn a guaranteed_hostile NPC because the first section's spell already
+    // dropped the faction's likes_u below the hostility threshold.
+    if( faction *fac = guy.get_faction() ) {
+        fac->likes_u = std::max( fac->likes_u, 0 );
+    }
     REQUIRE( creatures.creature_at<npc>( audit_npc_pos ) == &guy );
     return guy;
 }

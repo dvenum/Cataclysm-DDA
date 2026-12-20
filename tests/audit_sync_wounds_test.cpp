@@ -197,28 +197,50 @@ TEST_CASE( "sync-89557_wounds_hold_back_only_the_hp_the_part_lost", "[wounds][he
     }
 }
 
-// sync-89557: with WOUND_CHANCE strictly between 0 and 1, the potential wounds were rolled a
-// second time and the second, possibly empty, list's pick() was dereferenced.
-TEST_CASE( "sync-89557_partial_wound_chance_never_picks_from_an_empty_list",
+// sync-89557: the potential-wounds list is populated once and guarded against being
+// empty, so a hit matching no wound type never dereferences an empty pick(). The old
+// WOUND_CHANCE option was removed upstream; wound suppression is now DISABLE_WOUNDS.
+TEST_CASE( "sync-89557_empty_potential_wound_list_never_crashes",
            "[wounds][health][audit]" )
 {
     clear_avatar();
     avatar &u = get_avatar();
-    override_option chance( "WOUND_CHANCE", "0.5" );
     bodypart &part = *u.get_part( body_part_arm_l );
-    int wounded = 0;
-    for( int i = 0; i < 200; i++ ) {
+
+    // A hit whose damage type no arm wound accepts leaves the potential list empty.
+    part.get_wounds().clear();
+    dealt_damage_instance no_match;
+    no_match.set_damage( damage_type_id( "heat" ), 5 );
+    no_match.bp_hit = body_part_arm_l;
+    u.apply_random_wound_from_damage( body_part_arm_l, no_match, 5 );
+    CHECK( !part.has_wounds() );
+
+    // DISABLE_WOUNDS suppresses application entirely.
+    {
+        override_option disabled( "DISABLE_WOUNDS", "true" );
         part.get_wounds().clear();
         dealt_damage_instance hit;
         hit.set_damage( damage_cut, 5 );
         hit.bp_hit = body_part_arm_l;
-        u.apply_random_wound_from_damage( body_part_arm_l, hit, 5 );
-        if( part.has_wounds() ) {
-            wounded++;
+        for( int i = 0; i < 20; i++ ) {
+            part.get_wounds().clear();
+            u.apply_random_wound_from_damage( body_part_arm_l, hit, 5 );
         }
+        CHECK( !part.has_wounds() );
     }
-    CHECK( wounded > 0 );
-    CHECK( wounded < 200 );
+
+    // Sanity: with wounds enabled a matching hit can still produce one.
+    part.get_wounds().clear();
+    dealt_damage_instance hit;
+    hit.set_damage( damage_cut, 5 );
+    hit.bp_hit = body_part_arm_l;
+    bool any_wounded = false;
+    for( int i = 0; i < 200 && !any_wounded; i++ ) {
+        part.get_wounds().clear();
+        u.apply_random_wound_from_damage( body_part_arm_l, hit, 5 );
+        any_wounded = part.has_wounds();
+    }
+    CHECK( any_wounded );
     part.get_wounds().clear();
     clear_avatar();
 }

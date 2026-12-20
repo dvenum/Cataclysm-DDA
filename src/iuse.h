@@ -233,6 +233,7 @@ std::optional<int> wash_all_items( Character *, item_location &, const tripoint_
 std::optional<int> wash_hard_items( Character *, item_location &, const tripoint_bub_ms & );
 std::optional<int> wash_items( Character *p, const washing_rules &rules );
 std::optional<int> wash_soft_items( Character *, item_location &, const tripoint_bub_ms & );
+std::optional<int> purify_water( Character *p, item *purifier, item_location &water );
 std::optional<int> water_purifier( Character *, item_location &, const tripoint_bub_ms & );
 std::optional<int> weak_antibiotic( Character *, item_location &, const tripoint_bub_ms & );
 std::optional<int> weather_tool( Character *, item_location &, const tripoint_bub_ms & );

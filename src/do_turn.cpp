@@ -353,6 +353,7 @@ void monmove()
             start_positions.emplace( &critter, critter.pos_abs() );
         }
     }
+    const bool moving_vehicles = m.has_moving_vehicles();
 
     for( monster &critter : g->all_monsters() ) {
         if( !m.inbounds( critter.pos_abs() ) ) {
@@ -411,7 +412,7 @@ void monmove()
             // Controlled critters don't make their own plans
             if( !critter.has_effect( effect_controlled ) ) {
                 // Formulate a path to follow
-                critter.plan();
+                critter.plan( moving_vehicles );
             } else {
                 critter.set_moves( 0 );
                 break;

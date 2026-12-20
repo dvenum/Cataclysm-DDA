@@ -1670,8 +1670,6 @@ ret_val<void> firestarter_actor::can_use( const Character &p, const item_locatio
     return ret_val<void>::make_failure( n_gettext( "You need a tool with %s.",
                                         "You need tools with %s.",
                                         unmet_reqs.size() ), unmet_reqs_string );
-
-    return ret_val<void>::make_success();
 }
 
 float firestarter_actor::light_mod( map *here, const tripoint_bub_ms &pos ) const
@@ -4257,9 +4255,9 @@ bodypart_id heal_actor::use_healing_item( Character &healer, Character &patient,
         bool force ) const
 {
     bodypart_id healed = bodypart_str_id::NULL_ID();
-    const int head_bonus = get_heal_value( healer, bodypart_id( "head" ) );
-    const int limb_power = get_heal_value( healer, bodypart_id( "arm_l" ) );
-    const int torso_bonus = get_heal_value( healer, bodypart_id( "torso" ) );
+    const int head_bonus = get_heal_value( healer, body_part_head );
+    const int limb_power = get_heal_value( healer, body_part_arm_l );
+    const int torso_bonus = get_heal_value( healer, body_part_torso );
 
     if( !patient.can_use_heal_item( it ) ) {
         patient.add_msg_player_or_npc( m_bad,
@@ -4367,11 +4365,11 @@ void heal_actor::info( const item &, std::vector<iteminfo> &dump ) const
         if( g != nullptr ) {
             dump.emplace_back( "HEAL", _( "Actual healing: " ) );
             dump.emplace_back( "HEAL_ACT", _( "Head: " ), "", iteminfo::no_newline,
-                               get_heal_value( player_character, bodypart_id( "head" ) ) );
+                               get_heal_value( player_character, body_part_head ) );
             dump.emplace_back( "HEAL_ACT", _( "  Torso: " ), "", iteminfo::no_newline,
-                               get_heal_value( player_character, bodypart_id( "torso" ) ) );
+                               get_heal_value( player_character, body_part_torso ) );
             dump.emplace_back( "HEAL_ACT", _( "  Limbs: " ), get_heal_value( player_character,
-                               bodypart_id( "arm_l" ) ) );
+                               body_part_arm_l ) );
         }
     }
 

@@ -1545,7 +1545,7 @@ The purpose of these flags is to allow reuse of blueprints to create the "same" 
 ### Profession
 
 - ```NO_BONUS_ITEMS``` Characters with this profession get no bonus items (such as an inhaler for the `ASTHMA` trait).
-- ```SCEN_ONLY``` Profession can be chosen only as part of the appropriate scenario.
+- ```SCEN_ONLY``` Profession (or hobby subtype) can be chosen only as part of the appropriate scenario.  Profession has to be added to the `professions`/`hobbies` property of the scenario.
 - ```SKIP_DEFAULT_BACKGROUND``` Characters with this profession get no default background hobbies (see [Profession groups](JSON_INFO.md#profession-groups)), whatever the scenario's `default_backgrounds`.  Choosing it in the character creator removes them.
 
 

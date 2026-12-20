@@ -385,7 +385,7 @@ bool teleport::teleport_to_point( Creature &critter, tripoint_bub_ms target, boo
             if( force ) {
                 let_go();
                 //this should only happen through debug menu, so this won't affect the player.
-                poor_soul->apply_damage( nullptr, bodypart_id( "torso" ), 9999 );
+                poor_soul->apply_damage( nullptr, body_part_torso, 9999 );
                 poor_soul->check_dead_state( &here );
             } else if( safe ) {
                 if( c_is_u && display_message ) {

@@ -852,7 +852,7 @@ static item_location set_item_inventory( Character &p, item &newit )
         return dropped.empty() ? item_location::nowhere : dropped.front();
     };
     if( newit.made_of( phase_id::LIQUID ) ) {
-        liquid_handler::handle_all_or_npc_liquid( p, newit, PICKUP_RANGE );
+        liquid_handler::handle_liquid( p, liquid_wrapper( newit ), std::nullopt, PICKUP_RANGE );
     } else {
         if( p.is_avatar() ) {
             p.as_avatar()->assign_empty_invlet( newit );
@@ -3855,7 +3855,7 @@ static void spawn_items( Character &guy, std::vector<item> &results,
         prepare( newit );
 
         if( newit.made_of( phase_id::LIQUID ) ) {
-            liquid_handler::handle_all_or_npc_liquid( guy, newit, PICKUP_RANGE );
+            liquid_handler::handle_liquid( guy, liquid_wrapper( newit ), std::nullopt, PICKUP_RANGE );
             ++i;
             continue;
         }
@@ -5903,7 +5903,7 @@ void Character::complete_disassemble( item_location &target, const recipe &dis )
             act_item.set_owner( *this );
 
             if( act_item.made_of( phase_id::LIQUID ) ) {
-                liquid_handler::handle_all_or_npc_liquid( *this, act_item, PICKUP_RANGE );
+                liquid_handler::handle_liquid( *this, liquid_wrapper( act_item ), std::nullopt, PICKUP_RANGE );
             } else {
                 drop_items.push_back( act_item );
             }
@@ -5984,7 +5984,7 @@ void drop_or_handle( const item &newit, Character &p )
 {
     item tmp( newit );
     if( newit.made_of( phase_id::LIQUID ) ) {
-        liquid_handler::handle_all_or_npc_liquid( p, tmp, PICKUP_RANGE );
+        liquid_handler::handle_liquid( p, liquid_wrapper( tmp ), std::nullopt, PICKUP_RANGE );
     } else {
         p.i_add_or_drop( tmp );
     }

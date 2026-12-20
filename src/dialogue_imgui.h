@@ -18,6 +18,7 @@
  * TALK_NONE response there shows that topic again instead of ending the conversation.
  */
 void go_back_from_topic( std::vector<talk_topic> &topic_stack );
+constexpr int ascii_portrait_max_width = 28;
 
 class dialogue_imgui
 {

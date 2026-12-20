@@ -1,7 +1,6 @@
 #include "map.h" // IWYU pragma: associated
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <optional>
@@ -32,7 +31,6 @@
 #include "overmapbuffer.h"
 #include "player_activity.h"
 #include "power_network.h"
-#include "rng.h"
 #include "sounds.h"
 #include "string_formatter.h"
 #include "submap.h"
@@ -44,6 +42,7 @@
 #include "vehicle.h"
 #include "vpart_position.h"
 #include "vpart_range.h"
+#include "water_splash.h"
 
 static const damage_type_id damage_bash( "bash" );
 
@@ -779,12 +778,21 @@ vehicle *map::move_vehicle( vehicle &veh, const tripoint_rel_ms &dp, const tiler
         const float weight_to_damage_factor = 0.05f; // Nobody likes a magic number.
         const float vehicle_mass_kg = to_kilogram( veh.total_mass( *this ) );
 
+        const bool can_splash = !veh.is_flying_in_air() && !veh.is_falling && this == &reality_bubble();
+        const double speed_mps = vmiph_to_mps( std::abs( velocity_after ) );
+        bool splashed = false;
         for( const int vp_wheel_idx : wheel_indices ) {
             vehicle_part &vp_wheel = veh.part( vp_wheel_idx );
             const tripoint_bub_ms wheel_p = veh.bub_part_pos( *this, vp_wheel );
-            if( one_in( 2 ) && displace_water( wheel_p ) ) {
-                sounds::sound( wheel_p, 4, sounds::sound_t::movement, _( "splash!" ), false,
-                               "environment", "splash" );
+            if( can_splash && has_splash_water( *this, wheel_p ) ) {
+                // One sound per vehicle step, even when several wheels are in the water.
+                if( !splashed ) {
+                    const int volume = std::min( 40, 4 + static_cast<int>( 3 * speed_mps ) );
+                    sounds::sound( wheel_p, volume, sounds::sound_t::movement, _( "splash!" ), false,
+                                   "environment", "splash" );
+                    splashed = true;
+                }
+                draw_water_splash( *this, wheel_p, dp, speed_mps >= 5.0 );
             }
 
             veh.handle_trap( this, wheel_p, vp_wheel );
@@ -1086,26 +1094,29 @@ std::set<tripoint_bub_ms> map::get_moving_vehicle_targets( const Creature &z, in
     const tripoint_bub_ms zpos( z.pos_bub() );
     std::set<tripoint_bub_ms> priority;
     std::set<tripoint_bub_ms> visible;
-    // Monsters without a target call this on every plan step, so walk the per-level
-    // vehicle lists within sight range rather than every submap in the bubble
-    // (get_vehicles()). Usually no vehicle is moving and this returns at once.
-    const int zmin = std::max( zpos.z() - fov_3d_z_range, -OVERMAP_DEPTH );
-    const int zmax = std::min( zpos.z() + fov_3d_z_range, OVERMAP_HEIGHT );
-    for( int zlev = zmin; zlev <= zmax; ++zlev ) {
-        const level_cache *cache = get_cache_lazy( zlev );
-        if( cache == nullptr ) {
+
+    const int minz = zlevels ? std::max( -OVERMAP_DEPTH, zpos.z() - fov_3d_z_range ) : abs_sub.z();
+    const int maxz = zlevels ? std::min( OVERMAP_HEIGHT, zpos.z() + fov_3d_z_range ) : abs_sub.z();
+
+    for( int zlev = minz; zlev <= maxz; ++zlev ) {
+        const level_cache *ch = get_cache_lazy( zlev );
+        if( ch == nullptr ) {
             continue;
         }
-        for( vehicle *veh : cache->vehicle_list ) {
-            if( !veh->is_moving() ) {
+        for( vehicle *veh : ch->vehicle_list ) {
+            if( veh == nullptr || !veh->is_moving() ) {
                 continue;
             }
-            Character *driver = veh->get_driver( *this );
-            if( driver != nullptr && z.attitude_to( *driver ) != Creature::Attitude::HOSTILE ) {
+            const tripoint_bub_ms vpos = veh->pos_bub( *this );
+            if( std::abs( vpos.z() - zpos.z() ) > fov_3d_z_range ) {
                 continue;
             }
-            // coarse distance filter, 40 = ~24 * sqrt(2) - rough max diameter of a vehicle
-            if( rl_dist( zpos, veh->pos_bub( *this ) ) > max_range + 40 ) {
+            if( rl_dist( zpos, vpos ) > max_range + 40 ) {
+                continue; // coarse distance filter, 40 = ~24 * sqrt(2) - rough max diameter of a vehicle
+            }
+            const Character *driver = veh->get_driver( *this );
+            if( driver != nullptr &&
+                z.attitude_to( *driver ) != Creature::Attitude::HOSTILE ) {
                 continue;
             }
             for( const vpart_reference &vpr : veh->get_all_parts() ) {
@@ -1113,12 +1124,16 @@ std::set<tripoint_bub_ms> map::get_moving_vehicle_targets( const Creature &z, in
                 if( rl_dist( zpos, vppos ) > max_range ) {
                     continue;
                 }
+                const bool is_priority = vpr.has_feature( VPFLAG_CONTROLS ) ||
+                                         vpr.has_feature( VPFLAG_ENGINE ) ||
+                                         vpr.has_feature( VPFLAG_WHEEL );
+                if( !is_priority && !priority.empty() ) {
+                    continue;
+                }
                 if( !z.sees( *this, vppos ) ) {
                     continue;
                 }
-                if( vpr.has_feature( VPFLAG_CONTROLS ) ||
-                    vpr.has_feature( VPFLAG_ENGINE ) ||
-                    vpr.has_feature( VPFLAG_WHEEL ) ) {
+                if( is_priority ) {
                     priority.emplace( vppos );
                 } else {
                     visible.emplace( vppos );

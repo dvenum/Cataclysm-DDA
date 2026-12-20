@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <forward_list>
 #include <functional>
 #include <iterator>
 #include <list>
@@ -41,7 +40,6 @@
 #include "dialogue.h"
 #include "dialogue_helpers.h"
 #include "dispersion.h"
-#include "effect.h"
 #include "effect_on_condition.h"
 #include "effect_source.h"
 #include "enums.h"
@@ -124,7 +122,6 @@ static const damage_type_id damage_bash( "bash" );
 
 static const efftype_id effect_assisted( "assisted" );
 static const efftype_id effect_asthma( "asthma" );
-static const efftype_id effect_bleed( "bleed" );
 static const efftype_id effect_heating_bionic( "heating_bionic" );
 static const efftype_id effect_narcosis( "narcosis" );
 static const efftype_id effect_operating( "operating" );
@@ -1158,7 +1155,7 @@ bool Character::activate_bionic( bionic &bio, bool eff_only, bool *close_bionics
                                   colorize( it.tname(), it.color_in_inventory() ) ) ) {
                         item water( itype_water_clean, calendar::turn, avail );
                         water.set_item_temperature( it.temperature );
-                        if( liquid_handler::consume_liquid( water ) ) {
+                        if( liquid_handler::handle_liquid( liquid_wrapper( water ), std::nullopt, 1 ) ) {
                             add_msg_activate();
                             extracted = true;
                             it.set_var( "remaining_water", water.charges );

@@ -57,6 +57,7 @@
 
 #if defined(SDL_SOUND)
 #   include "sound_backend.h"
+#   include "water_splash.h"
 #   include <thread>
 #   if defined(_WIN32) && !defined(_MSC_VER)
 #       include "mingw.thread.h"
@@ -1197,22 +1198,19 @@ void sfx::do_vehicle_exterior_engine_sfx()
         return;
     }
 
-    VehicleList vehs = here.get_vehicles();
+    const tripoint_bub_ms player_pos = player_character.pos_bub( here );
     unsigned char noise_factor = 0;
     unsigned char vol = 0;
-    vehicle *veh = nullptr;
+    const vehicle *veh = nullptr;
 
-    for( wrapped_vehicle vehicle : vehs ) {
-        if( vehicle.v->vehicle_noise == 0 ) {
-            continue;
-        }
-        const int heard_noise = vehicle.v->vehicle_noise -
-                                heard_distance( vehicle.v->pos_bub( here ), player_character.pos_bub( here ) );
+    here.for_noisy_vehicle( [&]( const vehicle & v ) {
+        const int heard_noise = v.vehicle_noise -
+                                heard_distance( v.pos_bub( here ), player_pos );
         if( heard_noise > noise_factor ) {
             noise_factor = static_cast<unsigned char>( heard_noise );
-            veh = vehicle.v;
+            veh = &v;
         }
-    }
+    } );
     if( !noise_factor || !veh ) {
         fade_audio_channel( ch, 300 );
         add_msg_debug( debugmode::DF_SOUND, "STOP exterior_engine_sound, NO NOISE" );
@@ -2018,8 +2016,9 @@ void sfx::do_footstep( const Character &ch )
         const std::string seas_str = season_str( seas );
         const bool indoors = !is_creature_outside( ch );
         const bool night = is_night( calendar::turn );
-        if( !veh_displayed_part && ( terrain->has_flag( ter_furn_flag::TFLAG_DEEP_WATER ) ||
-                                     terrain->has_flag( ter_furn_flag::TFLAG_SHALLOW_WATER ) ) ) {
+        const bool deep_water = terrain->has_flag( ter_furn_flag::TFLAG_DEEP_WATER ) &&
+                                !here.has_flag_furn( "BRIDGE", ch.pos_bub() );
+        if( !veh_displayed_part && ( deep_water || is_wading( ch ) ) ) {
             play_plmove_sound_variant( "walk_water", seas_str, indoors, night );
             return;
         }
@@ -2038,7 +2037,8 @@ void sfx::do_footstep( const Character &ch )
             }
             return;
         }
-        if( sfx::has_variant_sound( "plmove", terrain.str(), seas_str, indoors, night ) ) {
+        if( !terrain->has_flag( ter_furn_flag::TFLAG_SHALLOW_WATER ) &&
+            sfx::has_variant_sound( "plmove", terrain.str(), seas_str, indoors, night ) ) {
             play_plmove_sound_variant( terrain.str(), seas_str, indoors, night );
             return;
         }
@@ -2078,12 +2078,15 @@ void sfx::do_obstacle( std::string_view obst )
         const bool indoors = !is_creature_outside( player_character );
         const bool night = is_night( calendar::turn );
         int heard_volume = sfx::get_heard_volume( player_character.pos_bub() );
+        // Let do_footstep check the actual tile.  A puddle may have been drained.
+        const ter_str_id obst_id( obst );
+        if( obst_id.is_valid() && obst_id->has_flag( ter_furn_flag::TFLAG_SHALLOW_WATER ) ) {
+            return;
+        }
         if( sfx::has_variant_sound( "plmove", obst, seas_str, indoors, night ) ) {
             play_variant_sound( "plmove", obst, seas_str, indoors, night,
                                 heard_volume, 0_degrees, 0.8, 1.2 );
-        } else if( const ter_str_id obst_id( obst ); obst_id.is_valid() &&
-                   ( obst_id->has_flag( ter_furn_flag::TFLAG_SHALLOW_WATER ) ||
-                     obst_id->has_flag( ter_furn_flag::TFLAG_DEEP_WATER ) ) ) {
+        } else if( obst_id.is_valid() && obst_id->has_flag( ter_furn_flag::TFLAG_DEEP_WATER ) ) {
             play_variant_sound( "plmove", "walk_water", seas_str, indoors, night,
                                 heard_volume, 0_degrees, 0.8, 1.2 );
         } else {

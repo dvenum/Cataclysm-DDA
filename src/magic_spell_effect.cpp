@@ -989,6 +989,19 @@ static void add_effect_to_target( const tripoint_bub_ms &target, const spell &sp
     }
 }
 
+static void anger_npc( const spell &sp, const Creature &caster, npc *guy,
+                       bool bypass_flag_check = false )
+{
+    if( !bypass_flag_check && !sp.has_flag( spell_flag::ANGERS_THE_TARGET ) ) {
+        return;
+    }
+
+    map &here = get_map();
+
+    if( guy && guy->sees( here, caster ) ) {
+        guy->make_angry();
+    }
+}
 
 // Used for TOUCH_REQUIRED spells to check if the caster hits
 static bool touch_required_hit( Creature &caster,
@@ -1182,6 +1195,11 @@ static void damage_targets( const spell &sp, Creature &caster,
             }
         } else {
             cr->add_damage_over_time( sp.damage_over_time( { bodypart_str_id::NULL_ID().id() }, caster ) );
+        }
+
+        if( cr && cr->is_npc() ) {
+            const bool spell_deals_damage = sp.damage( caster ) > 0 || sp.damage_dot( caster ) > 0;
+            anger_npc( sp, caster, cr->as_npc(), spell_deals_damage );
         }
     }
 }
@@ -1420,6 +1438,9 @@ static void spell_move( const spell &sp, const Creature &caster,
             }
             if( valid ) {
                 victim->knock_back_to( to );
+                if( victim->is_npc() ) {
+                    anger_npc( sp, caster, victim->as_npc(), true );
+                }
             }
         }
     }
@@ -1684,6 +1705,7 @@ void spell_effect::directed_push( const spell &sp, Creature &caster, const tripo
                     mon->setpos( here, push_dest );
                 } else if( guy ) {
                     character_push_effects( &caster, *guy, push_dest, push_distance, push_vec );
+                    anger_npc( sp, caster, guy, true );
                 }
             }
         }
@@ -2041,6 +2063,10 @@ void spell_effect::vomit( const spell &sp, Creature &caster, const tripoint_bub_
         }
         sp.make_sound( target, caster );
         ch->vomit();
+
+        if( ch->is_npc() ) {
+            anger_npc( sp, caster, ch->as_npc(), true );
+        }
     }
 }
 
@@ -2630,6 +2656,10 @@ void spell_effect::effect_on_condition( const spell &sp, Creature &caster,
         d.amend_callstack( string_format( "Spell: %s Caster: %s", sp.id().c_str(), caster.disp_name() ) );
         effect_on_condition_id eoc = effect_on_condition_id( sp.effect_data() );
         eoc->activate_activation_only( d, "a spell", "spell being cast", "spell" );
+
+        if( victim && victim->is_npc() ) {
+            anger_npc( sp, caster, victim->as_npc() );
+        }
     }
 }
 

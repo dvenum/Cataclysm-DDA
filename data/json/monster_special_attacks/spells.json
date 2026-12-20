@@ -1559,8 +1559,23 @@
             "target_max_radius": 24,
             "terrain": "t_sand"
           },
-          { "u_teleport": { "context_val": "gozu_hell_teleportation" } }
-        ]
+          { "run_eocs": "EOC_DIMENSION_TELE_SICKNESS" },
+          "next_weather",
+          { "custom_light_level": 35, "length": "9999 hours", "key": "gozu_hell_stay" },
+          {
+            "if": { "u_is_on_terrain": "t_open_air" },
+            "then": [
+              {
+                "u_location_variable": { "context_val": "gozu_hell_teleportation" },
+                "target_params": { "om_terrain": "gozu_hell_terrain", "min_distance": 1, "search_range": 10, "random": true },
+                "target_max_radius": 24,
+                "terrain": "t_sand"
+              },
+              { "u_teleport": { "context_val": "gozu_hell_teleportation" } }
+            ]
+          }
+        ],
+        "else": [ { "u_die": { "remove_corpse": true, "supress_message": true } } ]
       }
     ]
   }

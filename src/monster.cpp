@@ -2187,7 +2187,7 @@ monster_attitude monster::attitude( const Character *u ) const
 
 int monster::hp_percentage() const
 {
-    return get_hp( bodypart_id( "torso" ) ) * 100 / get_hp_max();
+    return get_hp( body_part_torso ) * 100 / get_hp_max();
 }
 
 int monster::get_eff_per() const
@@ -2807,7 +2807,7 @@ void monster::deal_projectile_attack( map *here, Creature *source, dealt_project
 
     if( !is_hallucination() && attack.last_hit_critter == this ) {
         // Maybe TODO: Get difficulty from projectile speed/size/missed_by
-        on_hit( here, source, bodypart_id( "torso" ), INT_MIN, &attack );
+        on_hit( here, source, body_part_torso, INT_MIN, &attack );
     }
 }
 
@@ -4096,7 +4096,7 @@ void monster::process_one_effect( effect &it, bool is_new )
     int val = get_effect( "HURT", reduced );
     if( val > 0 ) {
         if( is_new || it.activated( calendar::turn, "HURT", val, reduced, 1 ) ) {
-            apply_damage( it.get_source().resolve_creature(), bodypart_id( "torso" ), val );
+            apply_damage( it.get_source().resolve_creature(), body_part_torso, val );
         }
     }
 
@@ -4112,7 +4112,7 @@ void monster::process_one_effect( effect &it, bool is_new )
             dam = rng( 5, 10 );
         }
 
-        dam -= get_armor_type( damage_heat, bodypart_id( "torso" ) );
+        dam -= get_armor_type( damage_heat, body_part_torso );
         if( dam > 0 ) {
             const applied_damage_type_scope type_scope( *this, damage_heat );
             apply_damage( it.get_source().resolve_creature(), bodypart_id( "torso" ), dam );
@@ -4130,7 +4130,7 @@ void monster::process_one_effect( effect &it, bool is_new )
         bleed( here );
         if( id == effect_bleed ) {
             // monsters are simplified so they just take damage from bleeding
-            apply_damage( it.get_source().resolve_creature(), bodypart_id( "torso" ), 1 );
+            apply_damage( it.get_source().resolve_creature(), body_part_torso, 1 );
         }
     } else if( id == effect_fake_common_cold ) {
         if( calendar::once_every( time_duration::from_seconds( rng( 30, 300 ) ) ) && one_in( 2 ) ) {
@@ -4290,7 +4290,7 @@ void monster::process_effects()
     // If this critter dies in sunlight, check & assess damage.
     if( has_flag( mon_flag_SUNDEATH ) && g->is_in_sunlight( pos_bub() ) ) {
         add_msg_if_player_sees( *this, m_good, _( "The %s burns horribly in the sunlight!" ), name() );
-        apply_damage( nullptr, bodypart_id( "torso" ), 100 );
+        apply_damage( nullptr, body_part_torso, 100 );
         if( hp < 0 ) {
             hp = 0;
         }

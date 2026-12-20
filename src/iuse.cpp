@@ -164,6 +164,9 @@ static const crafting_category_id crafting_category_CC_FOOD( "CC_FOOD" );
 static const damage_type_id damage_bash( "bash" );
 static const damage_type_id damage_cut( "cut" );
 
+static const effect_on_condition_id effect_on_condition_EOC_jet_injector_use(
+    "EOC_jet_injector_use" );
+
 static const efftype_id effect_adrenaline( "adrenaline" );
 static const efftype_id effect_antibiotic( "antibiotic" );
 static const efftype_id effect_antibiotic_visible( "antibiotic_visible" );
@@ -202,7 +205,6 @@ static const efftype_id effect_haslight( "haslight" );
 static const efftype_id effect_high( "high" );
 static const efftype_id effect_in_pit( "in_pit" );
 static const efftype_id effect_infected( "infected" );
-static const efftype_id effect_jetinjector( "jetinjector" );
 static const efftype_id effect_lack_sleep( "lack_sleep" );
 static const efftype_id effect_laserlocked( "laserlocked" );
 static const efftype_id effect_lying_down( "lying_down" );
@@ -635,8 +637,8 @@ std::optional<int> iuse::eyedrops( Character *p, item_location &it, const tripoi
         p->remove_effect( effect_boomered );
         p->add_msg_if_player( m_good, _( "You wash the slime from your eyes." ) );
     }
-    if( p->has_effect( effect_conjunctivitis, bodypart_id( "eyes" ) ) ) {
-        effect &eff = p->get_effect( effect_conjunctivitis, bodypart_id( "eyes" ) );
+    if( p->has_effect( effect_conjunctivitis, body_part_eyes ) ) {
+        effect &eff = p->get_effect( effect_conjunctivitis, body_part_eyes );
         if( eff.get_duration() > 1_days ) {
             p->add_msg_if_player( m_good, _( "You wash some of the chemical irritant from your eyes." ) );
             eff.set_duration( 1_days );
@@ -1082,7 +1084,7 @@ std::optional<int> iuse::blech( Character *p, item_location &it, const tripoint_
         p->add_msg_if_player( m_bad, _( "Blech, that burns your throat!" ) );
         p->mod_pain( rng( 32, 64 ) );
         p->add_effect( effect_poison, 1_hours );
-        p->apply_damage( nullptr, bodypart_id( "torso" ), rng( 4, 12 ) );
+        p->apply_damage( nullptr, body_part_torso, rng( 4, 12 ) );
         p->vomit();
     } else {
         p->add_msg_if_player( m_bad, _( "Blech, you don't feel you can stomach much of that." ) );
@@ -1710,7 +1712,7 @@ std::optional<int> iuse::extinguisher( Character *p, item_location &it, const tr
             if( player_view.sees( here, critter ) ) {
                 p->add_msg_if_player( _( "The %s is frozen!" ), critter.name() );
             }
-            critter.apply_damage( p, bodypart_id( "torso" ), rng( 20, 60 ) );
+            critter.apply_damage( p, body_part_torso, rng( 20, 60 ) );
             critter.set_speed_base( critter.get_speed_base() / 2 );
         }
     }
@@ -2209,6 +2211,59 @@ std::optional<int> iuse::water_purifier( Character *p, item_location &it, const 
     return charges_of_water;
 }
 
+
+// Part of iuse::water_tablets, but with the user interaction split out so it can be unit tested
+std::optional<int> iuse::purify_water( Character *p, item *purifier, item_location &water )
+{
+    const double default_ratio = 4; // Existing pur_tablets will not have the var
+    double max_water_per_tablet_d = purifier->get_var( "water_per_tablet", default_ratio );
+    const int max_water_per_tablet = static_cast<int>( std::lround( max_water_per_tablet_d ) );
+    if( max_water_per_tablet < 1 ) {
+        debugmsg( "ERROR: %s set to purify only %d water each.  Nothing was purified.",
+                  purifier->typeId().str(), max_water_per_tablet );
+        return std::nullopt;
+    }
+
+    const std::vector<item *> liquids = water.items_with( []( const item & it ) {
+        return it.typeId() == itype_water || it.typeId() == itype_water_murky;
+    } );
+    int charges_of_water = 0;
+    for( const item *water : liquids ) {
+        charges_of_water += water->charges;
+    }
+    float to_consume_f = charges_of_water;
+    to_consume_f /= max_water_per_tablet;
+
+    const int available = p->crafting_inventory().count_item( itype_pur_tablets );
+    if( available * max_water_per_tablet >= charges_of_water ) {
+        int to_consume = std::ceil( to_consume_f );
+        p->add_msg_if_player( m_info, _( "Purifying %d water using %d %s" ), charges_of_water,
+                              to_consume, purifier->tname( to_consume ) );
+        // Pull from surrounding map first because it will update to_consume
+        get_map().use_amount( p->pos_bub(), PICKUP_RANGE, itype_pur_tablets, to_consume );
+        // Then pull from inventory
+        if( to_consume > 0 ) {
+            p->use_amount( itype_pur_tablets, to_consume );
+        }
+    } else {
+        p->add_msg_if_player( m_info,
+                              _( "You need %d tablets to purify that.  You only have %d" ),
+                              charges_of_water / max_water_per_tablet,  available );
+        return std::nullopt;
+    }
+
+    // Try to match crafting recipe at 5m for 1, 90% batch time savings:
+    int req_moves = to_moves<int>( 5_minutes );
+    req_moves = req_moves * 0.1 * to_consume_f;
+    p->mod_moves( -req_moves );
+
+    for( item *water : liquids ) {
+        water->convert( itype_water_purifying_active, p ).poison = 0;
+        water->set_birthday( calendar::turn );
+    }
+    // We've already consumed the tablets, so don't try to consume them again
+    return std::nullopt;
+}
 
 std::optional<int> iuse::directional_antenna( Character *p, item_location &it,
         const tripoint_bub_ms & )
@@ -3323,7 +3378,7 @@ std::optional<int> iuse::tazer( Character *p, item_location &it, const tripoint_
 
     const bool tazer_was_dodged = target->dodge_check( p->hit_roll() );
     const bool tazer_was_armored = hit_roll < target->get_armor_type( damage_bash,
-                                   bodypart_id( "torso" ) );
+                                   body_part_torso );
     if( tazer_was_dodged ) {
         p->add_msg_player_or_npc( _( "You attempt to shock %s, but miss." ),
                                   _( "<npcname> attempts to shock %s, but misses." ),
@@ -5036,26 +5091,16 @@ std::optional<int> iuse::jet_injector( Character *p, item_location &it, const tr
     if( !it->ammo_sufficient( p ) ) {
         p->add_msg_if_player( m_info, _( "The jet injector is empty." ) );
         return std::nullopt;
+    }
 
-    } else if( !it->activation_success() ) {
+    if( !it->activation_success() ) {
         p->add_msg_if_player( m_bad, _( "You try to inject yourself with the %s, but nothing happens." ),
                               it->tname() );
         return std::nullopt;
-
-    } else {
-        p->add_msg_if_player( _( "You inject yourself with the jet injector." ) );
-        // Intensity is 2 here because intensity = 1 is the comedown
-        p->add_effect( effect_jetinjector, 20_minutes, false, 2 );
-        p->mod_painkiller( 20 );
-        p->mod_stim( 10 );
-        p->healall( 20 );
     }
 
-    if( p->has_effect( effect_jetinjector ) ) {
-        if( p->get_effect_dur( effect_jetinjector ) > 20_minutes ) {
-            p->add_msg_if_player( m_warning, _( "Your heart is beating alarmingly fast!" ) );
-        }
-    }
+    dialogue d( get_talker_for( *p ), get_talker_for( it ) );
+    effect_on_condition_EOC_jet_injector_use->activate( d );
     return 1;
 }
 
@@ -6832,8 +6877,8 @@ std::optional<int> iuse::ehandcuffs_tick( Character *p, item_location &it,
         } else {
             add_msg( m_bad, _( "Ouch, the cuffs shock you!" ) );
 
-            p->apply_damage( nullptr, bodypart_id( "arm_l" ), rng( 0, 2 ) );
-            p->apply_damage( nullptr, bodypart_id( "arm_r" ), rng( 0, 2 ) );
+            p->apply_damage( nullptr, body_part_arm_l, rng( 0, 2 ) );
+            p->apply_damage( nullptr, body_part_arm_r, rng( 0, 2 ) );
             p->mod_pain( rng( 2, 5 ) );
 
         }
@@ -7518,7 +7563,7 @@ std::optional<int> iuse::multicooker( Character *p, item_location &it, const tri
 
                 return 0;
             }
-            liquid_handler::handle_all_liquid( dish, PICKUP_RANGE );
+            liquid_handler::handle_liquid( liquid_wrapper( dish ), std::nullopt, PICKUP_RANGE );
         } else {
             p->i_add( dish );
         }
@@ -7995,7 +8040,7 @@ bool item::release_monster( const tripoint_bub_ms &target, const int radius )
     try {
         ::deserialize_from_string( *new_monster, get_var( "contained_json", "" ) );
     } catch( const std::exception &e ) {
-        debugmsg( _( "Error restoring monster: %s" ), e.what() );
+        debugmsg( "Error restoring monster: %s", e.what() );
         return false;
     }
     if( !g->place_critter_around( new_monster, target, radius ) ) {

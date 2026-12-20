@@ -29,6 +29,10 @@ struct wound_progress_timer;
 
 using wound_type_progress_timer_id = std::string;
 
+// todo cleanup and switch flag_ids with wound_flag_id and wound_timer_flag_id, for better clarity
+using wound_flag_id = flag_id;
+using wound_timer_flag_id = flag_id;
+
 // worsening wound when the same wound is hit again
 // todo rename to something like wound_damage_progress
 struct wound_progress {
@@ -54,18 +58,39 @@ struct wound_type_progress_timer {
     // id, if not assigned, is constructed at finalization
     wound_type_progress_timer_id id;
 
-    // 0 to 100% chance to apply this progress
-    int chance = 100;
     std::optional<wound_type_id> to_wound;
+    // how long this timer will last
     std::pair<time_duration, time_duration> time;
+
     translation message;
+    // flags defined within the wound timer itself, like MAIN_TIMER
     std::set<flag_id> flags;
+    // flags this timer provides to wound it is inside of, like BANDAGED
+    std::set<flag_id> provides_flags;
+
+    // 0 to 100% chance to apply effects of this progress
+    int chance = 100;
+
+    // if used, and timer is added via wound fix, this is how much time character has
+    // to reapply the wound fix before it will expire
+    time_duration grace_period = 0_seconds;
+
+    // timer is dynamic if it is inserted into wound rather than being part of wound initially
+    // maybe make it flag instead of bool?
+    bool dynamic = false;
 
     time_duration evaluate_time() const;
     std::string get_message() const;
-    bool has_flag( flag_id fl ) const;
+    bool has_flag( flag_id fl ) const {
+        return flags.count( fl ) > 0;
+    };
+    bool provides_flag( flag_id fl ) const {
+        return provides_flags.count( fl ) > 0;
+    }
 
-    void deserialize( const JsonObject &jo );
+    // id suffix is provided by what reads the timer, like wound or wound_fix
+    void deserialize( const JsonObject &jo, const std::string &id_suffix,
+                      bool is_dynamic = false );
 };
 
 struct wound_timer_filter {
@@ -193,6 +218,7 @@ class wound_type
         std::vector<json_character_flag> blacklist_flags;
         std::vector<json_character_flag> whitelist_flags;
 
+        // all wound fixes applicable to this wound. Populated at finalization
         std::set<wound_fix_id> fixes;
 
         bool has_flag( const flag_id &fl ) const {
@@ -202,7 +228,7 @@ class wound_type
         // list of wounds this wound can lead to
         std::vector<wound_progress> wound_progression;
 
-        std::vector<wound_type_progress_timer> progress_timer;
+        std::vector<wound_type_progress_timer_id> progress_timer;
     private:
         translation name_;
         translation description_;
@@ -244,12 +270,15 @@ struct wound_update_return {
 };
 
 struct wound_progress_timer {
+    explicit wound_progress_timer( wound_type_progress_timer_id t_id );
+
     wound_type_progress_timer_id id;
     time_duration duration = calendar::INDEFINITELY_LONG_DURATION;
     // progress in seconds, same as time_duration, but made float to work with fractional amounts
     float progress = 0.f;
 
-    wound_type_progress_timer get_type() const;
+    const wound_type_progress_timer *get() const;
+
     void serialize( JsonOut &jsout ) const;
     void deserialize( const JsonObject &jsin );
 };
@@ -312,11 +341,19 @@ class wound
         wound_advance_result advance_timers( const Character *who, float dt_seconds,
                                              const wound_timer_filter &filter, bool is_passive );
 
+        void add_progress_timer( const wound_type_progress_timer_id &t );
+        void add_progress_timer( const wound_progress_timer &t );
+
         bool treatable_by( const Character &c ) const;
 
         float get_wound_healing_modifier( const Character *who ) const;
 
         bool matches_filter( const wound_timer_filter &filter ) const;
+
+        // creates a new wound, inheriting whichever properties new wound has to have to be a proper continuation of passed wound
+        // effectively a glorified constructor
+        wound handle_wound_transform( wound_type_id new_wd_id, const Character &who,
+                                      bodypart_str_id bp ) const;
 
         wound &operator+=( const wound &wd ) {
             pain += wd.pain;
@@ -332,6 +369,8 @@ class wound
         bool has_flag( const flag_id &fl ) const {
             return type->has_flag( fl );
         }
+
+        bool has_timer_flag( const flag_id &fl ) const;
 
     private:
         // how much pain this specific wound provide.
@@ -380,6 +419,10 @@ class wound_fix
         std::vector<wound_proficiency> proficiencies;
         std::set<wound_type_id> wounds_removed; // which wounds are removed on applying
         std::set<wound_type_id> wounds_added; // which wounds are added on applying
+        // which wounds can use this fix (if it doesn't remove them)
+        std::set<wound_type_id> wounds_applicable;
+
+        std::vector<wound_type_progress_timer_id> timers_added; // insert these timers into wound
 
         const requirement_data &get_requirements() const;
 
@@ -388,7 +431,7 @@ class wound_fix
 
         // first is if it is doable at all, second is time multiplier due to skill, etc)
         // If first is false, the second won't necessarily be accurate.
-        std::pair<bool, float> doable_by( const Character &c ) const;
+        std::pair<bool, float> doable_by( const Character &c, const wound &wd ) const;
 
         std::string get_name() const;
         std::string get_description() const;
@@ -408,5 +451,8 @@ class wound_fix
         friend class wound;
         cata::value_ptr<requirement_data> requirements = cata::make_value<requirement_data>();
 };
+
+const wound_type_progress_timer *get_progress_timer( const
+        wound_type_progress_timer_id &timer_id );
 
 #endif // CATA_SRC_WOUND_H

@@ -28,5 +28,11 @@
     "id": "LIXA_illuminated",
     "copy-from": "LIXA_illuminated",
     "extend": { "immune_flags": [ "PHOTOKIN_CHAR_IMMUNE" ] }
+  },
+  {
+    "type": "effect_type",
+    "id": "crowned_speaking",
+    "copy-from": "crowned_speaking",
+    "extend": { "immune_flags": [ "TEEPSHIELD" ] }
   }
 ]

@@ -45,26 +45,22 @@
   {
     "type": "field_type",
     "id": "audit_high_fields_smoke",
-    "copy-from": "fd_smoke",
-    "legacy_enum_id": -1
+    "copy-from": "fd_smoke"
   },
   {
     "type": "field_type",
     "id": "audit_high_fields_hot_air1",
-    "copy-from": "fd_hot_air1",
-    "legacy_enum_id": -1
+    "copy-from": "fd_hot_air1"
   },
   {
     "type": "field_type",
     "id": "audit_high_fields_hot_air2",
-    "copy-from": "fd_hot_air2",
-    "legacy_enum_id": -1
+    "copy-from": "fd_hot_air2"
   },
   {
     "type": "field_type",
     "id": "audit_high_fields_hot_air3",
-    "copy-from": "fd_hot_air3",
-    "legacy_enum_id": -1
+    "copy-from": "fd_hot_air3"
   },
   {
     "type": "field_type",

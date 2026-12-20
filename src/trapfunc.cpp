@@ -602,7 +602,7 @@ bool trapfunc::tripwire( const tripoint_bub_ms &p, Creature *c, item * )
             z->stumble_involuntary();
         }
         if( rng( 0, 10 ) > z->get_dodge() ) {
-            z->deal_damage( nullptr, bodypart_id( "torso" ), damage_instance( damage_pure, rng( 1,
+            z->deal_damage( nullptr, body_part_torso, damage_instance( damage_pure, rng( 1,
                             4 ) ) );
         }
     } else if( you != nullptr ) {
@@ -649,18 +649,18 @@ bool trapfunc::crossbow( const tripoint_bub_ms &p, Creature *c, item * )
                 switch( rng( 1, 10 ) ) {
                     case  1:
                         if( one_in( 2 ) ) {
-                            hit = bodypart_id( "foot_l" );
+                            hit = body_part_foot_l;
                         } else {
-                            hit = bodypart_id( "foot_r" );
+                            hit = body_part_foot_r;
                         }
                         break;
                     case  2:
                     case  3:
                     case  4:
                         if( one_in( 2 ) ) {
-                            hit = bodypart_id( "leg_l" );
+                            hit = body_part_leg_l;
                         } else {
-                            hit = bodypart_id( "leg_r" );
+                            hit = body_part_leg_r;
                         }
                         break;
                     case  5:
@@ -668,10 +668,10 @@ bool trapfunc::crossbow( const tripoint_bub_ms &p, Creature *c, item * )
                     case  7:
                     case  8:
                     case  9:
-                        hit = bodypart_id( "torso" );
+                        hit = body_part_torso;
                         break;
                     case 10:
-                        hit = bodypart_id( "head" );
+                        hit = body_part_head;
                         break;
                 }
                 //~ %s is bodypart
@@ -710,7 +710,7 @@ bool trapfunc::crossbow( const tripoint_bub_ms &p, Creature *c, item * )
                 if( seen ) {
                     add_msg( m_bad, _( "A bolt shoots out and hits the %s!" ), z->name() );
                 }
-                z->deal_damage( nullptr, bodypart_id( "torso" ), damage_instance( damage_cut, rng( 20,
+                z->deal_damage( nullptr, body_part_torso, damage_instance( damage_cut, rng( 20,
                                 30 ) ) );
                 add_bolt = !one_in( 10 );
             } else if( seen ) {
@@ -754,18 +754,18 @@ bool trapfunc::shotgun( const tripoint_bub_ms &p, Creature *c, item * )
                 switch( rng( 1, 10 ) ) {
                     case  1:
                         if( one_in( 2 ) ) {
-                            hit = bodypart_id( "foot_l" );
+                            hit = body_part_foot_l;
                         } else {
-                            hit = bodypart_id( "foot_r" );
+                            hit = body_part_foot_r;
                         }
                         break;
                     case  2:
                     case  3:
                     case  4:
                         if( one_in( 2 ) ) {
-                            hit = bodypart_id( "leg_l" );
+                            hit = body_part_leg_l;
                         } else {
-                            hit = bodypart_id( "leg_r" );
+                            hit = body_part_leg_r;
                         }
                         break;
                     case  5:
@@ -773,10 +773,10 @@ bool trapfunc::shotgun( const tripoint_bub_ms &p, Creature *c, item * )
                     case  7:
                     case  8:
                     case  9:
-                        hit = bodypart_id( "torso" );
+                        hit = body_part_torso;
                         break;
                     case 10:
-                        hit = bodypart_id( "head" );
+                        hit = body_part_head;
                         break;
                 }
                 //~ %s is bodypart
@@ -817,7 +817,7 @@ bool trapfunc::shotgun( const tripoint_bub_ms &p, Creature *c, item * )
             if( seen ) {
                 add_msg( m_bad, _( "A shotgun fires and hits the %s!" ), z->name() );
             }
-            z->deal_damage( nullptr, bodypart_id( "torso" ), damage_instance( damage_bullet,
+            z->deal_damage( nullptr, body_part_torso, damage_instance( damage_bullet,
                             rng( 40 * shots,
                                  60 * shots ) ) );
         }
@@ -845,7 +845,7 @@ bool trapfunc::blade( const tripoint_bub_ms &, Creature *c, item * )
     damage_instance d;
     d.add_damage( damage_bash, 12 );
     d.add_damage( damage_cut, 30 );
-    c->deal_damage( nullptr, bodypart_id( "torso" ), d );
+    c->deal_damage( nullptr, body_part_torso, d );
     c->check_dead_state( &here );
     return true;
 }
@@ -885,7 +885,7 @@ bool trapfunc::snare_heavy( const tripoint_bub_ms &p, Creature *c, item * )
         return false;
     }
     // Determine what got hit
-    const bodypart_id hit = one_in( 2 ) ? bodypart_id( "leg_l" ) : bodypart_id( "leg_r" );
+    const bodypart_id hit = one_in( 2 ) ? body_part_leg_l : body_part_leg_r;
     if( c->has_effect( effect_ridden ) ) {
         add_msg( m_bad, _( "A snare closes on your %s's leg!" ), c->get_name() );
     }
@@ -1085,16 +1085,16 @@ bool trapfunc::dissector( const tripoint_bub_ms &p, Creature *c, item * )
         // distribute damage amongst player and horse
         if( z->has_effect( effect_ridden ) && z->mounted_player ) {
             Character *ch = z->mounted_player;
-            ch->deal_damage( nullptr, bodypart_id( "head" ), damage_instance( damage_cut, 15 ) );
-            ch->deal_damage( nullptr, bodypart_id( "torso" ), damage_instance( damage_cut, 20 ) );
-            ch->deal_damage( nullptr, bodypart_id( "arm_r" ), damage_instance( damage_cut, 12 ) );
-            ch->deal_damage( nullptr, bodypart_id( "arm_l" ), damage_instance( damage_cut, 12 ) );
-            ch->deal_damage( nullptr, bodypart_id( "hand_r" ), damage_instance( damage_cut, 10 ) );
-            ch->deal_damage( nullptr, bodypart_id( "hand_l" ), damage_instance( damage_cut, 10 ) );
-            ch->deal_damage( nullptr, bodypart_id( "leg_r" ), damage_instance( damage_cut, 12 ) );
-            ch->deal_damage( nullptr, bodypart_id( "leg_l" ), damage_instance( damage_cut, 12 ) );
-            ch->deal_damage( nullptr, bodypart_id( "foot_l" ), damage_instance( damage_cut, 10 ) );
-            ch->deal_damage( nullptr, bodypart_id( "foot_r" ), damage_instance( damage_cut, 10 ) );
+            ch->deal_damage( nullptr, body_part_head, damage_instance( damage_cut, 15 ) );
+            ch->deal_damage( nullptr, body_part_torso, damage_instance( damage_cut, 20 ) );
+            ch->deal_damage( nullptr, body_part_arm_r, damage_instance( damage_cut, 12 ) );
+            ch->deal_damage( nullptr, body_part_arm_l, damage_instance( damage_cut, 12 ) );
+            ch->deal_damage( nullptr, body_part_hand_r, damage_instance( damage_cut, 10 ) );
+            ch->deal_damage( nullptr, body_part_hand_l, damage_instance( damage_cut, 10 ) );
+            ch->deal_damage( nullptr, body_part_leg_r, damage_instance( damage_cut, 12 ) );
+            ch->deal_damage( nullptr, body_part_leg_l, damage_instance( damage_cut, 12 ) );
+            ch->deal_damage( nullptr, body_part_foot_l, damage_instance( damage_cut, 10 ) );
+            ch->deal_damage( nullptr, body_part_foot_r, damage_instance( damage_cut, 10 ) );
             if( player_sees ) {
                 ch->add_msg_player_or_npc( m_bad, _( "Electrical beams emit from the floor and slice your flesh!" ),
                                            _( "Electrical beams emit from the floor and slice <npcname>s flesh!" ) );
@@ -1108,16 +1108,16 @@ bool trapfunc::dissector( const tripoint_bub_ms &p, Creature *c, item * )
     if( player_sees ) {
         add_msg( m_bad, _( "Electrical beams emit from the floor and slice the %s!" ), c->get_name() );
     }
-    c->deal_damage( nullptr, bodypart_id( "head" ), damage_instance( damage_cut, 15 ) );
-    c->deal_damage( nullptr, bodypart_id( "torso" ), damage_instance( damage_cut, 20 ) );
-    c->deal_damage( nullptr, bodypart_id( "arm_r" ), damage_instance( damage_cut, 12 ) );
-    c->deal_damage( nullptr, bodypart_id( "arm_l" ), damage_instance( damage_cut, 12 ) );
-    c->deal_damage( nullptr, bodypart_id( "hand_r" ), damage_instance( damage_cut, 10 ) );
-    c->deal_damage( nullptr, bodypart_id( "hand_l" ), damage_instance( damage_cut, 10 ) );
-    c->deal_damage( nullptr, bodypart_id( "leg_r" ), damage_instance( damage_cut, 12 ) );
-    c->deal_damage( nullptr, bodypart_id( "leg_l" ), damage_instance( damage_cut, 12 ) );
-    c->deal_damage( nullptr, bodypart_id( "foot_l" ), damage_instance( damage_cut, 10 ) );
-    c->deal_damage( nullptr, bodypart_id( "foot_r" ), damage_instance( damage_cut, 10 ) );
+    c->deal_damage( nullptr, body_part_head, damage_instance( damage_cut, 15 ) );
+    c->deal_damage( nullptr, body_part_torso, damage_instance( damage_cut, 20 ) );
+    c->deal_damage( nullptr, body_part_arm_r, damage_instance( damage_cut, 12 ) );
+    c->deal_damage( nullptr, body_part_arm_l, damage_instance( damage_cut, 12 ) );
+    c->deal_damage( nullptr, body_part_hand_r, damage_instance( damage_cut, 10 ) );
+    c->deal_damage( nullptr, body_part_hand_l, damage_instance( damage_cut, 10 ) );
+    c->deal_damage( nullptr, body_part_leg_r, damage_instance( damage_cut, 12 ) );
+    c->deal_damage( nullptr, body_part_leg_l, damage_instance( damage_cut, 12 ) );
+    c->deal_damage( nullptr, body_part_foot_l, damage_instance( damage_cut, 10 ) );
+    c->deal_damage( nullptr, body_part_foot_r, damage_instance( damage_cut, 10 ) );
 
     c->check_dead_state( &here );
     return true;
@@ -1395,7 +1395,7 @@ bool trapfunc::lava( const tripoint_bub_ms &p, Creature *c, item * )
         if( z->made_of( material_kevlar ) || z->made_of( material_steel ) ) {
             dam = 5;
         }
-        z->deal_damage( nullptr, bodypart_id( "torso" ), damage_instance( damage_heat, dam ) );
+        z->deal_damage( nullptr, body_part_torso, damage_instance( damage_heat, dam ) );
     }
     c->check_dead_state( &here );
     return true;
@@ -1613,7 +1613,7 @@ bool trapfunc::glow( const tripoint_bub_ms &p, Creature *c, item * )
     Character *you = dynamic_cast<Character *>( c );
     if( z != nullptr ) {
         if( one_in( 3 ) ) {
-            z->deal_damage( nullptr, bodypart_id( "torso" ), damage_instance( damage_acid, rng( 5,
+            z->deal_damage( nullptr, body_part_torso, damage_instance( damage_acid, rng( 5,
                             10 ) ) );
             z->set_speed_base( z->get_speed_base() * 0.9 );
         }
@@ -1731,7 +1731,7 @@ bool trapfunc::drain( const tripoint_bub_ms &, Creature *c, item * )
         if( you != nullptr ) {
             you->hurtall( 1, nullptr );
         } else if( z != nullptr ) {
-            z->deal_damage( nullptr, bodypart_id( "torso" ), damage_instance( damage_pure, 1 ) );
+            z->deal_damage( nullptr, body_part_torso, damage_instance( damage_pure, 1 ) );
         }
         c->check_dead_state( &here );
         return true;

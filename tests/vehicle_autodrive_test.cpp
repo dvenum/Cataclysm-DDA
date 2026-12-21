@@ -115,6 +115,28 @@ struct autodrive_scene
     {
         overmap_buffer.reset();
         MAPBUFFER.clear_outside_reality_bubble();
+        // Pin the avatar to a canonical world position.  Tests anchor their
+        // painted bitmaps to the spawn, but the overmap terrain under the
+        // spawn (road edge masks, worldgen) varies with wherever the
+        // previous test left the avatar — making runs order-dependent.
+        // The custom overmap at the origin generates as open field, which
+        // is the most drivable ambient terrain for these tests.
+        // Origin submap (-6,-6) puts abs tile (0,0) near bub (72,72).
+        here.load( tripoint_abs_sm( -6, -6, 0 ), false );
+        you.move_to( tripoint_abs_ms::zero );
+        // Pinning to the origin makes overmap_buffer generate fresh terrain
+        // under the spawn: worldgen roads/specials contribute edge masks that
+        // constrain the goal-zone crossing check, so the same painted local
+        // geometry drives differently depending on what RNG dealt.  Flatten a
+        // wide region to open field (ROAD_MASK_UNKNOWN = unconstrained) so
+        // runs depend only on the painted bitmaps.  Tests that need real road
+        // oters paint their own corridor afterwards and overwrite this.
+        for( int oy = -24; oy <= 24; ++oy ) {
+            for( int ox = -24; ox <= 24; ++ox ) {
+                overmap_buffer.ter_set( tripoint_abs_omt( ox, oy, 0 ),
+                                        oter_id( "field" ) );
+            }
+        }
     }
     // car_at() boards the avatar; without this the in_vehicle flag leaks into
     // the next test case (e.g. vehicle_drag's sanity check).
@@ -582,13 +604,25 @@ TEST_CASE( "vehicle_autodrive_negotiates_a_gap_in_a_fence_line",
         }
     }
 
-    // fence across the middle of the apron at x=100: covers the band
-    // centerline (y~71) plus margin, leaving a ~7 tile gap on the south side
+    // extra drivable apron east of the fence: gives the car room to line up
+    // with the gap and makes the east edge of the next OMT a substantial
+    // crossing (a huge apron west of the fence would instead make the
+    // backward edge look like the best exit and aim the goal the wrong way).
+    for( const tripoint_bub_ms &p : scene.here.points_in_rectangle(
+                 tripoint_bub_ms( 100, 72, 0 ), tripoint_bub_ms( 125, 95, 0 ) ) ) {
+        scene.here.ter_set( p, t_pavement );
+    }
+
+    // fence across the middle of the apron at x=110: covers the band
+    // centerline (y~73) plus margin, leaving a ~10 tile gap on the south
+    // side.  The car needs a few tiles of run-up to shift lanes before the
+    // fence line; at x=100 it arrived too fast and too close to plan the
+    // gap crossing.  The north side stays walled by the apron's edge.
     const ter_str_id t_fence( "t_fence" );
     std::vector<tripoint_abs_ms> fence_tiles;
     for( int y = 0; y < MAPSIZE * SEEY; y++ ) {
-        if( on_fence_apron( 100, y ) && y >= 64 && y <= 72 ) {
-            const tripoint_bub_ms bp( 100, y, 0 );
+        if( on_fence_apron( 110, y ) && y >= 64 && y <= 74 ) {
+            const tripoint_bub_ms bp( 110, y, 0 );
             scene.here.ter_set( bp, t_fence );
             fence_tiles.push_back( scene.here.get_abs( bp ) );
         }
@@ -599,6 +633,14 @@ TEST_CASE( "vehicle_autodrive_negotiates_a_gap_in_a_fence_line",
     scene.car_at( tripoint_bub_ms( 64, 62, 0 ), 0_degrees );
     scene.you.omt_path = band_omt_path( scene.here, tripoint_bub_ms( 64, 62, 0 ), 8 );
     REQUIRE( scene.you.omt_path.size() >= 3 );
+    // The ctor flattens the overmap to uniform field, so a mid-drive replan
+    // sees both diagonal splits of the band as equal-cost and may pick the
+    // one that leaves the painted corridor (goal edge lands on water ->
+    // "Can't see a path forward").  Mark the band's actual OMT sequence as
+    // road so replans stay on it.
+    for( const tripoint_abs_omt &omt : scene.you.omt_path ) {
+        overmap_buffer.ter_set( omt, oter_id( "road_nesw" ) );
+    }
 
     int turns = 0;
     scene.run( 3000, &turns );

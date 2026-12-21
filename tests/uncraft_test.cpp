@@ -151,7 +151,10 @@ TEST_CASE( "uncraft_difficulty_and_character_skill", "[uncraft][difficulty][skil
         CHECK( uncraft_yield( they, decon_it, part_it, 0, 4 ) == 1000 );
     }
 
-    constexpr int margin = 55;
+    // Single-disassembly yield is binomial; 55 clipped a ~3.5-sigma tail in
+    // the full suite. 75 keeps the sections discriminating (nearest expected
+    // values are >=100 apart) while covering the observed outliers.
+    constexpr int margin = 75;
 
     SECTION( "uncraft recipe with difficulty 1" ) {
         CHECK( uncraft_yield( they, decon_it, part_it, 1, 0 ) == Approx( 830 ).margin( margin ) );

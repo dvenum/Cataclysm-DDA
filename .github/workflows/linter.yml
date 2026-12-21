@@ -1,4 +1,4 @@
-name: Code Style Reviewer
+name: Code style reviewer
 
 on:
   pull_request:

@@ -1,4 +1,4 @@
-name: Clang-tidy 22
+name: Code static analyzer (clang)
 
 on:
   push:

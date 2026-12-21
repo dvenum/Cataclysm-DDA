@@ -1,4 +1,4 @@
-name: Check pull request head branch name
+name: Head branch reviewer
 
 on:
   # Normally risky but the workflow doesn't interpolate any user controlled content.

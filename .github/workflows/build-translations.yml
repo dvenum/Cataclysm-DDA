@@ -1,4 +1,4 @@
-name: Build translations
+name: Localization builder
 on:
   workflow_dispatch:
   workflow_call:

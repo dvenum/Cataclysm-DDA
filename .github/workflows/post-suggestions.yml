@@ -1,8 +1,8 @@
-name: Post suggestions
+name: Code reviewer (post)
 
 on:
   workflow_run:
-    workflows: ["IWYU (include-what-you-use)", "Code Style Reviewer"]
+    workflows: ["Include validator", "Code style reviewer"]
     types: [completed]
 
 jobs:

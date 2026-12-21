@@ -1,8 +1,8 @@
-name: Apply Test Labels
+name: Label applier (workflow)
 
 on:
   workflow_run:
-    workflows: ["astyle", "JSON Validation", "General build matrix"]
+    workflows: ["Code style validator (cpp)", "Code style validator (json)", "Build and test validator (multi-platform)"]
     types: [completed]
 
 jobs:
@@ -16,16 +16,16 @@ jobs:
     - name: setLabel
       id: setLabel
       run: |
-        if [[ "${GITHUB_EVENT_WORKFLOW_RUN_NAME}" == "astyle" ]]; then
+        if [[ "${GITHUB_EVENT_WORKFLOW_RUN_NAME}" == "Code style validator (cpp)" ]]; then
           echo "label=astyled" >> $GITHUB_OUTPUT
         fi
-        if [[ "${GITHUB_EVENT_WORKFLOW_RUN_NAME}" == "JSON Validation" ]]; then
+        if [[ "${GITHUB_EVENT_WORKFLOW_RUN_NAME}" == "Code style validator (json)" ]]; then
           echo "label=json-styled" >> $GITHUB_OUTPUT
         fi
-        if [[ "${GITHUB_EVENT_WORKFLOW_RUN_NAME}" == "General build matrix" ]]; then
+        if [[ "${GITHUB_EVENT_WORKFLOW_RUN_NAME}" == "Build and test validator (multi-platform)" ]]; then
           echo "label=BasicBuildPassed" >> $GITHUB_OUTPUT
         fi
-        if [[ "${GITHUB_EVENT_WORKFLOW_RUN_NAME}" == "IWYU (include-what-you-use)" ]]; then
+        if [[ "${GITHUB_EVENT_WORKFLOW_RUN_NAME}" == "Include validator" ]]; then
           echo "label=IWYUPassed" >> $GITHUB_OUTPUT
         fi
         if [[ "${GITHUB_EVENT_WORKFLOW_RUN_NAME}" == "build-clang-tidy" ]]; then
@@ -34,7 +34,7 @@ jobs:
       env:
         GITHUB_EVENT_WORKFLOW_RUN_NAME: ${{ github.event.workflow_run.name }}
     - name: Download success artifact from basic build
-      if: ${{ github.event.workflow_run.name == 'General build matrix' }}
+      if: ${{ github.event.workflow_run.name == 'Build and test validator (multi-platform)' }}
       uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
       with:
         workflow: ${{ github.event.workflow_run.name }}

@@ -1,4 +1,4 @@
-name: Detect translation file changes
+name: Localization detector
 
 
 on:

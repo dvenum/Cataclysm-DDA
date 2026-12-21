@@ -1,9 +1,9 @@
-name: Post Spell Check Result
+name: Localization spell reviewer (post)
 
 
 on:
   workflow_run:
-    workflows: ["Text Changes Analyzer"]
+    workflows: ["Localization spell reviewer"]
     types:
       - completed
 

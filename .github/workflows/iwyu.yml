@@ -1,4 +1,4 @@
-name: IWYU (include-what-you-use)
+name: Include validator
 on:
   push:
     branches:

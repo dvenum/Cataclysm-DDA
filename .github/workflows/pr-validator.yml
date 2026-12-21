@@ -1,4 +1,4 @@
-name: PR Validator
+name: PR description validator
 on:
   pull_request:
     branches:

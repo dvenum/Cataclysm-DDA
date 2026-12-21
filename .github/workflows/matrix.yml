@@ -1,4 +1,4 @@
-name: General build matrix
+name: Build and test validator (multi-platform)
 
 on:
   push:

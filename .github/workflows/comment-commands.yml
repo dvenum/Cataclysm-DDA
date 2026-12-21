@@ -1,4 +1,4 @@
-name: "Comment Commands"
+name: "Comment command handler"
 
 on:
   issue_comment:

@@ -1,4 +1,4 @@
-name: Clang Build Analyzer
+name: Compile time analyzer (clang)
 
 on:
   push:

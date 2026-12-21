@@ -1,4 +1,4 @@
-name: Build tilesets
+name: Tileset builder
 on:
   workflow_dispatch:
   workflow_call:

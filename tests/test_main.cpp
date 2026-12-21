@@ -10,11 +10,13 @@
 #include <exception>
 #include <functional>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <random>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -38,6 +40,7 @@
 #include "coordinates.h"
 #include "debug.h"
 #include "enums.h"
+#include "faction.h"
 #include "filesystem.h"
 #include "flexbuffer_json.h"
 #include "game.h"
@@ -212,6 +215,30 @@ static option_overrides_t extract_option_overrides( const std::string_view optio
 namespace
 {
 
+// Faction reputation (likes_u/respects_u/trusts_u) is global mutable state that
+// gameplay legitimately changes (e.g. npc::make_angry drops a whole faction's
+// likes_u to -15), but tests spawn same-faction NPCs expecting them neutral.
+// Snapshot the post-load baseline once and restore it after every test case.
+static std::map<faction_id, std::tuple<int, int, int>> faction_rep_baseline;
+
+static void capture_faction_rep_baseline()
+{
+    faction_rep_baseline.clear();
+    for( const auto &[fid, fac] : g->faction_manager_ptr->all() ) {
+        faction_rep_baseline[fid] = std::make_tuple( fac.likes_u, fac.respects_u,
+                               fac.trusts_u );
+    }
+}
+
+static void restore_faction_rep_baseline()
+{
+    for( auto &[fid, standing] : faction_rep_baseline ) {
+        if( faction *fac = g->faction_manager_ptr->get( fid, false ) ) {
+            std::tie( fac->likes_u, fac->respects_u, fac->trusts_u ) = standing;
+        }
+    }
+}
+
 struct CataListener : Catch::TestEventListenerBase {
     using TestEventListenerBase::TestEventListenerBase;
 
@@ -243,6 +270,9 @@ struct CataListener : Catch::TestEventListenerBase {
                 }
                 // NOLINTNEXTLINE(cata-tests-must-restore-global-state)
                 game_initialized = true;
+                if( faction_rep_baseline.empty() ) {
+                    capture_faction_rep_baseline();
+                }
                 // NOLINTNEXTLINE(cata-tests-must-restore-global-state)
                 error_during_initialization = debug_has_error_been_observed();
                 DebugLog( D_INFO, DC_ALL ) << "Game data loaded" << std::endl;
@@ -301,6 +331,7 @@ struct CataListener : Catch::TestEventListenerBase {
         weather.clear_eoc_overrides();
         weather.set_nextweather( calendar::turn );
         weather.clear_temp_cache();
+        restore_faction_rep_baseline();
     }
 
     bool assertionEnded( Catch::AssertionStats const &assertionStats ) override {

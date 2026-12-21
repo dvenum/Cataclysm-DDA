@@ -293,11 +293,16 @@ void wound_type::finalize()
 
     // tag single natural-healing timer as MAIN_TIMER
     if( progress_timer.size() == 1 ) {
-        wound_type_progress_timer_id &only_id = progress_timer.front();
-        wound_type_progress_timer only = *get_progress_timer( only_id );
-        const bool is_healing = only.has_flag( json_flag_NATURAL_HEALING );
-        if( is_healing && !only.has_flag( json_flag_MAIN_TIMER ) ) {
-            only.flags.emplace( json_flag_MAIN_TIMER );
+        const wound_type_progress_timer_id &only_id = progress_timer.front();
+        // mutate the stored timer, not a copy: progress_timer now holds ids
+        // into wound_timers_all, so a by-value `only` would drop the flag
+        const auto it = wound_timers_all.find( only_id );
+        if( it != wound_timers_all.end() ) {
+            wound_type_progress_timer &only = it->second;
+            const bool is_healing = only.has_flag( json_flag_NATURAL_HEALING );
+            if( is_healing && !only.has_flag( json_flag_MAIN_TIMER ) ) {
+                only.flags.emplace( json_flag_MAIN_TIMER );
+            }
         }
     }
 }
@@ -841,6 +846,9 @@ void wound::deserialize( const JsonObject &jsin )
 
     // migration, remove these two lines in 0.L
     const bool had_legacy_timers = jsin.has_array( "wound_progress_timer" );
+    // the timer-storage refactor dropped this read: without it every loaded
+    // wound has an empty timer list and can never heal or progress
+    jsin.read( "progress_timer", progress_timer );
     jsin.read( "hp_damage", hp_damage );
     jsin.read( "pain", pain );
 

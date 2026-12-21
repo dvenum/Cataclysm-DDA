@@ -1992,7 +1992,7 @@ void outfit::absorb_damage( Character &guy, damage_unit &elem, bodypart_id bp,
                 for( item *plate : armor.all_ablative_armor() ) {
                     plates.emplace_back( item_location( armor_loc, plate ), plate->damage() );
                 }
-                guy.ablative_armor_absorb( elem, armor, sbp, roll );
+                guy.ablative_armor_absorb( du, armor, sbp, roll );
                 for( std::pair<item_location, int> &plate : plates ) {
                     if( plate.first && plate.first->damage() > plate.second ) {
                         damaged_armor.push_back( plate.first );

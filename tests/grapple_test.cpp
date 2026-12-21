@@ -1200,6 +1200,11 @@ TEST_CASE( "grapple_a_thrown_stranger_gets_angry", "[grapple]" )
     npc &guy = spawn_npc( you.pos_bub().xy() + point::east, "test_talker" );
     guy.set_attitude( NPCATT_NULL );
     REQUIRE( !guy.is_enemy() );
+    // Earlier tests can leave the faction's likes_u below the hostility threshold
+    // (hitting an NPC sours its whole faction); the thrown stranger must start neutral.
+    if( faction *const pre_fac = guy.get_faction() ) {
+        pre_fac->likes_u = std::max( pre_fac->likes_u, 0 );
+    }
     REQUIRE( !guy.guaranteed_hostile() );
     // Angering the NPC sours its whole faction on the avatar, which outlives this test.
     faction *const fac = guy.get_faction();

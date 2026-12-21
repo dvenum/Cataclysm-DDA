@@ -72,6 +72,7 @@ static const flag_id json_flag_GRAB_FILTER( "GRAB_FILTER" );
 
 static const furn_str_id furn_f_chair( "f_chair" );
 
+static const itype_id itype_blindfold( "blindfold" );
 static const itype_id itype_rock( "rock" );
 
 static const limb_score_id limb_score_grip( "grip" );
@@ -269,6 +270,10 @@ TEST_CASE( "grapple_hold_ends_on_every_release_path", "[grapple]" )
         REQUIRE( you.is_mounted() );
     }
     SECTION( "falling asleep" ) {
+        // Blind: the sleep effect's brightness check would otherwise wake the
+        // avatar whenever ambient light beats the tiredness roll, which made
+        // this section depend on the time of day left by earlier tests.
+        REQUIRE( you.wear_item( item( itype_blindfold ), false ) );
         you.fall_asleep( 1_hours );
         you.process_turn();
     }

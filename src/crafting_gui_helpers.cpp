@@ -1679,10 +1679,12 @@ recipe_panel build_recipe_panel( const recipe &recp, const availability &avail, 
                 return helper->has_proficiency( prof );
             } );
         };
+        const book_proficiency_bonuses &book_bonuses = avail.get_book_bonuses();
         for( const recipe_proficiency &prof : recp.get_proficiencies() ) {
             panel.proficiencies.push_back( {
                 prof.id->name(), prof.required, crafter_or_helper_has_proficiency( prof.id ),
-                prof.time_multiplier, prof.skill_penalty
+                recipe::proficiency_time_malus( crafter, prof, book_bonuses ),
+                recipe::proficiency_skill_malus( crafter, prof, book_bonuses )
             } );
         }
 

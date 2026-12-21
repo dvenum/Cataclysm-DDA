@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -176,7 +177,8 @@ class inventory_entry
             return locations.size();
         }
 
-        int get_total_charges() const;
+        /** Total quantity of all stacks in this row: charges for charge items, else items. */
+        int get_total_count() const;
         int get_selected_charges() const;
 
         size_t get_available_count() const;
@@ -538,8 +540,12 @@ class inventory_column
         size_t page_of( const inventory_entry &entry ) const;
 
         bool sort_compare( inventory_entry const &lhs, inventory_entry const &rhs );
-        bool indented_sort_compare( inventory_entry const &lhs, inventory_entry const &rhs );
-        bool collated_sort_compare( inventory_entry const &lhs, inventory_entry const &rhs );
+        using item_row_map_t = std::unordered_map<const item *, std::pair<item_location, size_t>>;
+        item_row_map_t map_items_to_rows() const;
+        bool indented_sort_compare( inventory_entry const &lhs, inventory_entry const &rhs,
+                                    item_row_map_t const &rows_by_item );
+        bool collated_sort_compare( inventory_entry const &lhs, inventory_entry const &rhs,
+                                    item_row_map_t const &rows_by_item );
 
         /**
          * Indentation of the entry.

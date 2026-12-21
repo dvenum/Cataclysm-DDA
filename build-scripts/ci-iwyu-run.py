@@ -38,18 +38,15 @@ def main():
 
     # files directly changed in this PR
     changed_files = get_changed_files()
-    print("changed files:")
-    print_long_list(changed_files)
+    print_file_summary("changed files", changed_files)
     # files transitively impacted by the direct change above
     # (and also the directly changed files themselves)
     affected_files = get_affected_files(changed_files)
-    print("affected files:")
-    print_long_list(affected_files)
+    print_file_summary("affected files", affected_files)
     # files that we feed to IWYU. This excludes files blacklisted for
     # whatever reason
     files_to_analyze = filter_analyzable_files(affected_files)
-    print("files to analyze:")
-    print_long_list(files_to_analyze)
+    print_file_summary("files to analyze", files_to_analyze)
     print("::endgroup::")
 
     if not files_to_analyze:
@@ -170,7 +167,8 @@ def filter_analyzable_files(in_files: list[Path]) -> list[Path]:
 
 def run_iwyu_on(iwyu_tool_path: str, files: list[Path]) -> int:
     argslist = [iwyu_tool_path]
-    argslist.extend(str(f) for f in files)
+    file_args = [str(f) for f in files]
+    argslist.extend(file_args)
     argslist.extend(["-p", "build", "--jobs", "4"])
     argslist.extend(["--"])
     cdda_root = Path(__file__).parent.parent
@@ -185,8 +183,8 @@ def run_iwyu_on(iwyu_tool_path: str, files: list[Path]) -> int:
     fix_args = ["fix_includes.py", "--nosafe_headers", "--reorder"]
 
     print("::group::IWYU full output")
-    print("Running: ")
-    print_long_list(argslist)
+    print("Running on %d files with options:" % len(file_args))
+    print_long_list([a for a in argslist if a not in file_args])
     print("Piping output to: %s " % " ".join(fix_args))
     flush_both()
     # start the process, consume its stdout, leave stderr be
@@ -208,7 +206,7 @@ def run_iwyu_on(iwyu_tool_path: str, files: list[Path]) -> int:
             break  # IWYU finished and closed the pipe
         fix_lines.append(line)
         line = line.strip()
-        if "#includes/fwd-decls are correct" not in line:
+        if "has correct #includes/fwd-decls" not in line:
             print(line)
             if line:
                 problem_lines.append(line)
@@ -236,6 +234,19 @@ def run_iwyu_on(iwyu_tool_path: str, files: list[Path]) -> int:
         print("No suggestions provided, but the process still failed somehow?")
 
     return iwyu_proc.returncode
+
+
+MAX_LISTED_FILES = 50
+
+
+def print_file_summary(title: str, files: list):
+    # A run over the whole codebase lists thousands of files, which only
+    # buries the useful output, so print just the count for long lists.
+    if len(files) <= MAX_LISTED_FILES:
+        print("%s (%d):" % (title, len(files)))
+        print_long_list(files)
+    else:
+        print("%s: %d files (list omitted)" % (title, len(files)))
 
 
 # GHA truncates each line to 1024 characters.

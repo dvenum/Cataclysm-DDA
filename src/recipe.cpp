@@ -1634,8 +1634,8 @@ static float get_aided_proficiency_level( const Character &crafter, const profic
     return max_prof;
 }
 
-static float proficiency_time_malus( const Character &crafter, const recipe_proficiency &prof,
-                                     const book_proficiency_bonuses &books )
+float recipe::proficiency_time_malus( const Character &crafter, const recipe_proficiency &prof,
+                                      const book_proficiency_bonuses &books )
 {
     if( !crafter.has_proficiency( prof.id )
         && !helpers_have_proficiencies( crafter, prof.id )
@@ -1776,8 +1776,8 @@ float recipe::max_proficiency_time_maluses( const Character & ) const
     return total_malus;
 }
 
-static float proficiency_skill_malus( const Character &crafter, const recipe_proficiency &prof,
-                                      const book_proficiency_bonuses &books )
+float recipe::proficiency_skill_malus( const Character &crafter, const recipe_proficiency &prof,
+                                       const book_proficiency_bonuses &books )
 {
     if( !crafter.has_proficiency( prof.id )
         && !helpers_have_proficiencies( crafter, prof.id )

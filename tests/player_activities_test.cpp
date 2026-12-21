@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <functional>
+#include <list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -13,7 +14,9 @@
 #include "calendar.h"
 #include "cata_catch.h"
 #include "character.h"
+#include "character_attire.h"
 #include "coordinates.h"
+#include "debug.h"
 #include "enums.h"
 #include "flag.h"
 #include "handle_liquid.h"
@@ -26,6 +29,7 @@
 #include "map.h"
 #include "map_helpers.h"
 #include "map_helpers_tests.h"
+#include "map_selector.h"
 #include "mapdata.h"
 #include "monster.h"
 #include "monster_helpers.h"
@@ -39,6 +43,9 @@
 #include "type_id.h"
 #include "units.h"
 #include "value_ptr.h"
+#include "vehicle.h"
+#include "vehicle_selector.h"
+#include "vpart_position.h"
 #include "weather_type.h"
 
 static const activity_id ACT_AIM( "ACT_AIM" );
@@ -55,9 +62,11 @@ static const bionic_id bio_power_storage( "bio_power_storage" );
 
 static const efftype_id effect_pet( "pet" );
 static const efftype_id effect_tied( "tied" );
+static const efftype_id effect_took_prozac( "took_prozac" );
 
 static const field_type_str_id field_fd_smoke( "fd_smoke" );
 
+static const furn_str_id furn_f_cupboard( "f_cupboard" );
 static const furn_str_id furn_f_safe_c( "f_safe_c" );
 static const furn_str_id furn_f_safe_l( "f_safe_l" );
 static const furn_str_id furn_test_f_boltcut1( "test_f_boltcut1" );
@@ -78,10 +87,13 @@ static const item_group_id Item_spawn_data_test_edevices_recipes( "test_edevices
 static const item_group_id Item_spawn_data_test_edevices_standard( "test_edevices_standard" );
 
 static const itype_id itype_book_binder( "book_binder" );
+static const itype_id itype_bottle_plastic_pill_prescription( "bottle_plastic_pill_prescription" );
+static const itype_id itype_debug_backpack( "debug_backpack" );
 static const itype_id itype_glass_shard( "glass_shard" );
 static const itype_id itype_meat_cooked( "meat_cooked" );
 static const itype_id itype_memory_card( "memory_card" );
 static const itype_id itype_oxyacetylene( "oxyacetylene" );
+static const itype_id itype_prozac( "prozac" );
 static const itype_id itype_stethoscope( "stethoscope" );
 static const itype_id itype_tent_kit( "tent_kit" );
 static const itype_id itype_test_2x4( "test_2x4" );
@@ -135,7 +147,17 @@ static const ter_str_id ter_test_t_prying2( "test_t_prying2" );
 static const ter_str_id ter_test_t_prying3( "test_t_prying3" );
 static const ter_str_id ter_test_t_prying4( "test_t_prying4" );
 
+static const vproto_id vehicle_prototype_shopping_cart( "shopping_cart" );
+
 struct bionic;
+
+static std::string debugmsg_from_consuming( avatar &you, const item_location &loc )
+{
+    you.assign_activity( consume_activity_actor( loc, false ) );
+    return capture_debugmsg_during( [&you]() {
+        process_activity( you );
+    } );
+}
 
 TEST_CASE( "safecracking", "[activity][safecracking]" )
 {
@@ -2168,4 +2190,81 @@ TEST_CASE( "clear_avatar_ends_a_walk_an_earlier_test_left", "[activities]" )
     CHECK_FALSE( u.has_destination() );
     CHECK( u.get_destination_activity().is_null() );
     CHECK_FALSE( u.destination_point );
+}
+
+TEST_CASE( "consume_medication_from_item_location", "[activity][consume][item_location]" )
+{
+    clear_map_without_vision();
+    clear_avatar();
+
+    avatar &you = get_avatar();
+    map &here = get_map();
+    const tripoint_bub_ms adjacent_pos = you.pos_bub() + tripoint::east;
+
+    SECTION( "pill lying in an adjacent cupboard" ) {
+        here.furn_set( adjacent_pos, furn_f_cupboard );
+        here.i_clear( adjacent_pos );
+        here.add_item( adjacent_pos, item( itype_prozac, calendar::turn ) );
+        here.add_item( adjacent_pos, item( itype_prozac, calendar::turn ) );
+        map_stack stack = here.i_at( adjacent_pos );
+        REQUIRE( stack.size() == 2 );
+        auto it = stack.begin();
+        it->set_var( "consume_test_marker", "kept" );
+        ++it;
+        const item_location pill( map_cursor( adjacent_pos ), &*it );
+
+        CHECK( debugmsg_from_consuming( you, pill ).empty() );
+        CHECK( you.has_effect( effect_took_prozac ) );
+        REQUIRE( here.i_at( adjacent_pos ).size() == 1 );
+        CHECK( here.i_at( adjacent_pos ).only_item().get_var( "consume_test_marker" ) == "kept" );
+    }
+
+    SECTION( "pill in a bottle in an adjacent cupboard" ) {
+        here.furn_set( adjacent_pos, furn_f_cupboard );
+        here.i_clear( adjacent_pos );
+        item bottle( itype_bottle_plastic_pill_prescription );
+        REQUIRE( bottle.put_in( item( itype_prozac, calendar::turn ),
+                                pocket_type::CONTAINER ).success() );
+        here.add_item( adjacent_pos, bottle );
+        item &placed_bottle = here.i_at( adjacent_pos ).only_item();
+        const item_location pill( item_location( map_cursor( adjacent_pos ), &placed_bottle ),
+                                  &placed_bottle.only_item() );
+
+        CHECK( debugmsg_from_consuming( you, pill ).empty() );
+        CHECK( you.has_effect( effect_took_prozac ) );
+        REQUIRE( here.i_at( adjacent_pos ).size() == 1 );
+        CHECK( placed_bottle.all_items_container_top().empty() );
+    }
+
+    SECTION( "pill in the cargo of an adjacent vehicle" ) {
+        vehicle *cart = here.add_vehicle( vehicle_prototype_shopping_cart, adjacent_pos,
+                                          0_degrees, 0, veh_spawn_status::UNDAMAGED );
+        REQUIRE( cart != nullptr );
+        const std::optional<vpart_reference> cargo = here.veh_at( adjacent_pos ).cargo();
+        REQUIRE( cargo.has_value() );
+        vehicle_stack stack = cart->get_items( cargo->part() );
+        while( !stack.empty() ) {
+            stack.erase( stack.begin() );
+        }
+        const std::optional<vehicle_stack::iterator> added =
+            cart->add_item( here, cargo->part(), item( itype_prozac, calendar::turn ) );
+        REQUIRE( added.has_value() );
+        const item_location pill( vehicle_cursor( *cart, cargo->part_index() ), & **added );
+
+        CHECK( debugmsg_from_consuming( you, pill ).empty() );
+        CHECK( you.has_effect( effect_took_prozac ) );
+        CHECK( cart->get_items( cargo->part() ).empty() );
+    }
+
+    SECTION( "pill in the inventory" ) {
+        you.worn.wear_item( you, item( itype_debug_backpack ), false, false );
+        you.i_add( item( itype_prozac, calendar::turn ) );
+        const item_location pill = you.i_add( item( itype_prozac, calendar::turn ) );
+        REQUIRE( pill );
+        REQUIRE( you.amount_of( itype_prozac ) == 2 );
+
+        CHECK( debugmsg_from_consuming( you, pill ).empty() );
+        CHECK( you.has_effect( effect_took_prozac ) );
+        CHECK( you.amount_of( itype_prozac ) == 1 );
+    }
 }

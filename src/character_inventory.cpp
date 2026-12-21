@@ -63,6 +63,7 @@
 #include "morale.h"
 #include "mtype.h"
 #include "mutation.h"
+#include "output.h"
 #include "overmapbuffer.h"
 #include "pickup.h"
 #include "pimpl.h"
@@ -182,7 +183,7 @@ void Character::handle_contents_changed( const std::vector<item_location> &conta
                 bool assigned = pocket->handle_liquid_or_spill( *this, loc );
                 // npc liquid handling dropped `loc`
                 if( !loc ) {
-                    continue;
+                    break;
                 }
                 // drop the container instead if canceled.
                 if( !assigned ) {
@@ -1651,7 +1652,9 @@ std::string Character::weapname_simple( bool color_faults ) const
         const bool no_mode = !current_mode.target;
         tname::segment_bitset segs( tname::default_tname );
         segs.reset( tname::segments::TAGS );
-        std::string gun_name = no_mode ? weapon.display_name( 1, color_faults ) :
+        std::string gun_name = no_mode ? ( color_faults ?
+                                           weapon.display_name_colored() :
+                                           weapon.display_name() ) :
                                current_mode->tname( 1, segs, color_faults );
         return gun_name;
 
@@ -2480,6 +2483,18 @@ const item &Character::best_item_with_quality( const quality_id &qid ) const
     return null_item_reference();
 }
 
+static bool put_into_vehicle_or_drop_confirmed( Character &you, item_drop_reason reason,
+        const item &it )
+{
+    if( it.made_of( phase_id::GAS ) && !test_mode &&
+        !query_yn( _( "The %s will vent and be lost.  Really do so?" ),
+                   it.tname() ) ) {
+        return false;
+    }
+    put_into_vehicle_or_drop( you, reason, { it } );
+    return true;
+}
+
 bool Character::add_or_drop_with_msg( item &it, const bool /*unloading*/, const item *avoid,
                                       const item *original_inventory_item )
 {
@@ -2489,9 +2504,9 @@ bool Character::add_or_drop_with_msg( item &it, const bool /*unloading*/, const 
         }
     }
     if( !this->can_pickVolume( it, false, avoid ) ) {
-        put_into_vehicle_or_drop( *this, item_drop_reason::too_large, { it } );
+        return put_into_vehicle_or_drop_confirmed( *this, item_drop_reason::too_large, it );
     } else if( !this->can_pickWeight( it, false ) ) {
-        put_into_vehicle_or_drop( *this, item_drop_reason::too_heavy, { it } );
+        return put_into_vehicle_or_drop_confirmed( *this, item_drop_reason::too_heavy, it );
     } else {
         bool wielded_has_it = false;
         // Cannot use weapon.has_item(it) because it skips any pockets that
@@ -2511,11 +2526,11 @@ bool Character::add_or_drop_with_msg( item &it, const bool /*unloading*/, const 
                                   original_inventory_item, /*allow_drop=*/false, /*allow_wield=*/allow_wield );
         if( ni == item_location::nowhere ) {
             // failed to add
-            put_into_vehicle_or_drop( *this, item_drop_reason::tumbling, { it } );
+            return put_into_vehicle_or_drop_confirmed( *this, item_drop_reason::tumbling, it );
         } else if( &*ni == &it ) {
             // merged into the original stack, restore original charges
             it.charges = prev_charges;
-            put_into_vehicle_or_drop( *this, item_drop_reason::tumbling, { it } );
+            return put_into_vehicle_or_drop_confirmed( *this, item_drop_reason::tumbling, it );
         } else {
             // successfully added
             add_msg_if_player( _( "You put the %s in your inventory." ), ni->tname() );

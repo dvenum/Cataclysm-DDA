@@ -57,8 +57,9 @@ struct availability {
         mutable float proficiency_skill_maluses = -1.0f;
         mutable float max_proficiency_skill_maluses = -1.0f;
         mutable std::optional<book_proficiency_bonuses> cached_book_bonuses;
-        const book_proficiency_bonuses &get_book_bonuses() const;
     public:
+        // Nearby book proficiency bonuses, scanned once and cached.
+        const book_proficiency_bonuses &get_book_bonuses() const;
         float get_proficiency_time_maluses() const;
         float get_max_proficiency_time_maluses() const;
         float get_proficiency_skill_maluses() const;

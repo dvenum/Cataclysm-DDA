@@ -8,6 +8,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
@@ -27,6 +28,8 @@
 
 namespace
 {
+
+constexpr const char *temp_cache_file_suffix = ".tmp";
 
 void try_find_and_throw_json_error( TextJsonValue &jv )
 {
@@ -250,6 +253,11 @@ class flexbuffer_disk_cache
             std::unique_ptr<flexbuffer_disk_cache> cache{ new flexbuffer_disk_cache( cache_path, root_path ) };
 
             std::string cache_path_string = from_u8string( cache_path.u8string() );
+            for( const std::string &orphan : get_files_from_path( temp_cache_file_suffix,
+                    cache_path_string, true, true ) ) {
+                remove_file( orphan );
+            }
+
             std::vector<std::string> all_cached_flexbuffers = get_files_from_path(
                         ".fb",
                         cache_path_string,
@@ -394,17 +402,38 @@ class flexbuffer_disk_cache
             std::filesystem::path flexbuffer_filename = lexically_normal_json_source_path.filename();
             flexbuffer_filename += std::filesystem::u8path( "." + std::to_string( mtime_ms ) + ".fb" );
             flexbuffer_path /= flexbuffer_filename;
-            std::ofstream fb( flexbuffer_path, std::ofstream::binary );
-            if( !fb.good() ) {
-                return false;
+
+            std::random_device random_source;
+            std::filesystem::path temp_path = flexbuffer_path;
+            temp_path += std::filesystem::u8path( "." + std::to_string( random_source() ) +
+                                                  std::to_string( random_source() ) +
+                                                  temp_cache_file_suffix );
+
+            {
+                std::ofstream fb( temp_path, std::ofstream::binary );
+                if( !fb.good() ) {
+                    return false;
+                }
+
+                fb.write( reinterpret_cast<const char *>( flexbuffer_binary.data() ),
+                          flexbuffer_binary.size() );
+                fb.flush();
+                if( !fb.good() ) {
+                    fb.close();
+                    remove_file( temp_path );
+                    return false;
+                }
             }
 
-            fb.write( reinterpret_cast<const char *>( flexbuffer_binary.data() ), flexbuffer_binary.size() );
-            if( !fb.good() ) {
-                return false;
+            // Publish the finished file in one step. If that fails because another process
+            // already published the same file keep theirs.
+            if( !rename_file( temp_path, flexbuffer_path ) ) {
+                remove_file( temp_path );
+                if( !file_exist( flexbuffer_path ) ) {
+                    return false;
+                }
             }
 
-            fb.close();
             cached_flexbuffers_[json_source_path_string] = disk_cache_entry{ flexbuffer_path, mtime };
 
             return true;

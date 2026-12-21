@@ -145,21 +145,21 @@ static bool check_water_affect_items( avatar &you )
     if( !wet_items_list.dissolved.empty() ) {
         add_header( _( "Will be dissolved:" ) );
         for( item_location &it : wet_items_list.dissolved ) {
-            menu.addentry( -1, false, -1, it->display_name() );
+            menu.addentry( -1, false, -1, it->display_name_colored() );
         }
     }
 
     if( !wet_items_list.destroyed.empty() ) {
         add_header( _( "Will be destroyed:" ) );
         for( item_location &it : wet_items_list.destroyed ) {
-            menu.addentry( -1, false, -1, it->display_name() );
+            menu.addentry( -1, false, -1, it->display_name_colored() );
         }
     }
 
     if( !wet_items_list.wet.empty() ) {
         add_header( _( "Will get wet:" ) );
         for( item_location &it : wet_items_list.wet ) {
-            menu.addentry( -1, false, -1, it->display_name() );
+            menu.addentry( -1, false, -1, it->display_name_colored() );
         }
     }
 

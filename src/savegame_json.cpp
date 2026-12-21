@@ -949,6 +949,12 @@ void Character::load( const JsonObject &data )
     for( const trait_id &mut : get_functioning_mutations() ) {
         morale->on_mutation_gain( mut );
     }
+    for( const auto &elem : *effects ) {
+        for( const std::pair<const bodypart_id, effect> &_effect_it : elem.second ) {
+            const effect &e = _effect_it.second;
+            morale->on_effect_int_change( e.get_id(), e.get_intensity(), e.get_bp() );
+        }
+    }
 
     _skills->clear();
     JsonObject skill_data = data.get_object( "skills" );

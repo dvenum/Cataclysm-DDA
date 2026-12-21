@@ -436,8 +436,6 @@ void advanced_inventory::print_items( side p, bool active )
         nc_color thiscolor;
         if( !active ) {
             thiscolor = norm;
-        } else if( it.is_food_container() && !it.is_craft() && it.num_item_stacks() == 1 ) {
-            thiscolor = it.all_items_top().front()->color_in_inventory();
         } else {
             thiscolor = it.color_in_inventory();
         }
@@ -484,10 +482,14 @@ void advanced_inventory::print_items( side p, bool active )
                 item_name = it.display_money( sitem.items.size(), charges_total );
             }
         } else {
+            unsigned int quantity = 0;
+            for( const item_location &item : sitem.items ) {
+                quantity += item->count();
+            }
             if( stolen ) {
-                item_name = string_format( "%s %s", stolen_string, it.display_name( 1, true ) );
+                item_name = string_format( "%s %s", stolen_string, it.display_name_colored( quantity ) );
             } else {
-                item_name = it.display_name( 1, true );
+                item_name = it.display_name_colored( quantity );
             }
         }
         if( get_option<bool>( "ITEM_SYMBOLS" ) ) {
@@ -496,7 +498,7 @@ void advanced_inventory::print_items( side p, bool active )
 
         //print item name
         trim_and_print( window, point( compact ? 1 : 4, 6 + item_line ), max_name_length, thiscolor,
-                        selected ? remove_color_tags( item_name ) : item_name );
+                        selected || !active ? remove_color_tags( item_name ) : item_name );
 
         //print src column
         // TODO: specify this is coming from a vehicle!

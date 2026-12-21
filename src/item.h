@@ -465,6 +465,11 @@ class item
          */
         nc_color color_in_inventory( const Character *ch = nullptr ) const;
         /**
+         * Inventory color of this item as shown in a contents summary, such as "container > item".
+         * Same as @ref color_in_inventory, except that filth does not change the color.
+         */
+        nc_color color_in_contents_summary() const;
+        /**
          * Returns the base color, overridden when this item has a fault with a defined severity.
          */
         nc_color get_fault_color( nc_color base_color ) const;
@@ -484,9 +489,27 @@ class item
                                    const std::optional<unsigned int> &selected = std::nullopt ) const;
         /**
          * Returns the item name and the charges or contained charges (if the item can have
-         * charges at all). Calls @ref tname with given quantity and with_prefix being true.
+         * charges at all). The name is always singular and quantities are shown in brackets.
+         * A quantity above 0 is shown instead of the item's own charges, or as the stack size for
+         * items not counted by charges. 0 shows the item's own quantity.
          */
-        std::string display_name( unsigned int quantity = 1, bool color_faults = false ) const;
+        std::string display_name( unsigned int quantity = 0 ) const;
+        /** Same as @ref display_name, with color tags for faults and for the quantity. */
+        std::string display_name_colored( unsigned int quantity = 0 ) const;
+        /**
+         * Item name followed by the given quantity text in brackets, in place of the item's own
+         * quantity. Used where the quantity is something like "1 of 2". Includes color tags.
+         */
+        std::string display_name_with_quantity( const std::string &quantity ) const;
+        /**
+         * Whether the quantity of this item is shown as a weight, volume or length rather than
+         * a count. Liquids are always measured.
+         */
+        bool is_measured_quantity() const;
+        /** Formats a quantity of this item as a measure or as a plain number. */
+        std::string quantity_text( unsigned int quantity ) const;
+        /** Wraps quantity text in square brackets with a leading space, optionally colored. */
+        static std::string bracketed_quantity( const std::string &inner, bool colored );
 
         std::vector<iteminfo> get_info( bool showtext ) const;
         std::vector<iteminfo> get_info( bool showtext, int batch ) const;
@@ -3649,6 +3672,22 @@ class item
 
         /** Does this have a variant with this id? */
         bool possible_itype_variant( const std::string &test ) const;
+
+        /**
+         * Inventory color of this item. When filthy_counts is false, filth does not change the color.
+         */
+        nc_color inventory_color( const Character *ch, bool filthy_counts ) const;
+        /** Builds the name returned by @ref display_name and @ref display_name_colored. */
+        std::string build_display_name( unsigned int quantity, bool colored ) const;
+        /** Suffix naming the body side the item is worn on, or empty. */
+        std::string body_side_suffix() const;
+        /** Suffix showing the remaining cable length of a linked item, or empty. */
+        std::string cable_length_suffix( bool colored ) const;
+        /**
+         * Suffix in brackets with the item's charges or ammo. For items counted by charges a
+         * quantity above 0 is shown instead of their own charges.
+         */
+        std::string amount_suffix( unsigned int quantity, bool colored ) const;
 
         /** If the item has a gun variant, this points to it. */
         const itype_variant_data *_itype_variant = nullptr;

@@ -148,7 +148,7 @@ struct item_comp : public component {
               const std::function<bool( const item & )> &filter,
               int batch = 1, craft_flags = craft_flags::none,
               const std::function<void( int )> &visitor = std::function<void( int )>() ) const;
-    std::string to_string( int batch = 1, int avail = 0 ) const;
+    std::string to_string( int batch = 1, int avail = -1 ) const;
     nc_color get_color( const Character *actor, bool has_one,
                         const temp_crafting_inventory &crafting_inv,
                         const std::function<bool( const item & )> &filter, int batch = 1 ) const;

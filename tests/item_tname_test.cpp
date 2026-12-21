@@ -693,38 +693,44 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
     const std::string color_pref =
         "<color_c_green>++</color>\u00A0";
 
-    const std::string nesting_sym = ">";
+    const std::string sep = " " + colorize( ">", c_light_gray ) + " ";
+    const auto qty = []( const std::string & amount ) {
+        return " " + colorize( "[" + amount + "]", c_light_gray );
+    };
+    const std::string items_str = colorize( "items", c_light_gray );
 
     SECTION( "single stack inside" ) {
 
         backpack_hiking.put_in( rock, pocket_type::CONTAINER );
 
-        std::string const rock_nested_tname = colorize( rock.tname(), rock.color_in_inventory() );
-        std::string const hammers_nested_tname = colorize( hammer.tname( 2 ), rock.color_in_inventory() );
-        std::string const rocks_nested_tname = colorize( rock.tname( 2 ), rock.color_in_inventory() );
+        std::string const rock_nested_tname = colorize( rock.tname(), rock.color_in_contents_summary() );
+        std::string const hammers_nested_tname = colorize( hammer.tname(),
+                rock.color_in_contents_summary() );
+        std::string const rocks_nested_tname = colorize( rock.tname(), rock.color_in_contents_summary() );
         REQUIRE( rock_nested_tname == "<color_c_light_gray>TEST rock</color>" );
         SECTION( "single rock" ) {
-            CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack " + nesting_sym + " " +
+            CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack" + sep +
                    rock_nested_tname );
         }
         SECTION( "several rocks" ) {
             backpack_hiking.put_in( rock, pocket_type::CONTAINER );
-            CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack " + nesting_sym +
-                   " 2 " + rocks_nested_tname );
+            CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack" + sep +
+                   rocks_nested_tname + qty( "x2" ) );
         }
         SECTION( "several stacks" ) {
             REQUIRE( rock.get_category_shallow().id != purse.get_category_shallow().id );
             backpack_hiking.put_in( rock, pocket_type::CONTAINER );
             backpack_hiking.put_in( purse, pocket_type::CONTAINER );
-            CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack " + nesting_sym + " 2 items" );
+            CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack" + sep + items_str +
+                   qty( "x2" ) );
         }
         SECTION( "several stacks of same category" ) {
             REQUIRE( rock.get_category_shallow().id == rock2.get_category_shallow().id );
             backpack_hiking.put_in( rock, pocket_type::CONTAINER );
             backpack_hiking.put_in( rock2, pocket_type::CONTAINER );
             CHECK( backpack_hiking.tname( 1 ) ==
-                   color_pref + "hiking backpack " + nesting_sym + " 2 " +
-                   colorize( rock.get_category_shallow().name_noun( 2 ), c_magenta ) );
+                   color_pref + "hiking backpack" + sep +
+                   colorize( rock.get_category_shallow().name_noun( 1 ), c_magenta ) + qty( "x2" ) );
         }
         SECTION( "several stacks of variants" ) {
             item rock_blue( itype_test_rock );
@@ -733,16 +739,16 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
             rock_green.set_itype_variant( "test_rock_green" );
             backpack_hiking.put_in( rock_blue, pocket_type::CONTAINER );
             backpack_hiking.put_in( rock_green, pocket_type::CONTAINER );
-            CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack " + nesting_sym +
-                   " 3 " + rocks_nested_tname );
+            CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack" + sep +
+                   rocks_nested_tname + qty( "x3" ) );
         }
         SECTION( "dominant type" ) {
             backpack_hiking.clear_items();
             REQUIRE( backpack_hiking.put_in( hammer, pocket_type::CONTAINER ).success() );
             REQUIRE( backpack_hiking.put_in( hammer, pocket_type::CONTAINER ).success() );
             REQUIRE( backpack_hiking.put_in( bag, pocket_type::CONTAINER ).success() );
-            CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack " + nesting_sym + " 2 " +
-                   hammers_nested_tname + " / 3 items" );
+            CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack" + sep +
+                   hammers_nested_tname + qty( "x2" ) + " / " + items_str + qty( "x3" ) );
         }
         SECTION( "dominant category" ) {
             backpack_hiking.clear_items();
@@ -753,8 +759,9 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
             REQUIRE( rock.get_category_of_contents().id != purse.get_category_of_contents().id );
             REQUIRE( backpack_hiking.put_in( purse, pocket_type::CONTAINER ).success() );
             CHECK( backpack_hiking.tname( 1 ) ==
-                   color_pref + "hiking backpack " + nesting_sym + " 2 " +
-                   colorize( rock.get_category_shallow().name_noun( 2 ), c_magenta ) + " / 3 items" );
+                   color_pref + "hiking backpack" + sep +
+                   colorize( rock.get_category_shallow().name_noun( 1 ), c_magenta ) + qty( "x2" ) +
+                   " / " + items_str + qty( "x3" ) );
         }
         SECTION( "container has whitelist" ) {
             std::string const wlmark = "⁺";
@@ -762,14 +769,14 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
             backpack_hiking.get_container_pockets().front()->settings.whitelist_item(
                 itype_rock );
             CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack" +
-                   colorize( wlmark, c_dark_gray ) + " " + nesting_sym + " " + rock_nested_tname );
+                   colorize( wlmark, c_dark_gray ) + sep + rock_nested_tname );
             backpack_hiking.get_container_pockets()[1]->settings.set_was_edited();
             // different pocket was edited
             CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack" +
-                   colorize( wlmark, c_dark_gray ) + " " + nesting_sym + " " + rock_nested_tname );
+                   colorize( wlmark, c_dark_gray ) + sep + rock_nested_tname );
             backpack_hiking.get_container_pockets()[0]->settings.set_was_edited();
             CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack" +
-                   colorize( wlmark, c_light_gray ) + " " + nesting_sym + " " + rock_nested_tname );
+                   colorize( wlmark, c_light_gray ) + sep + rock_nested_tname );
         }
     }
 
@@ -781,9 +788,8 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
         SECTION( "single rock" ) {
             backpack_hiking.put_in( purse, pocket_type::CONTAINER );
             CHECK( backpack_hiking.tname( 1 ) ==
-                   color_pref + "hiking backpack " +
-                   nesting_sym + " " + purse_color + color_pref + "purse " +
-                   nesting_sym + " 1 item" +
+                   color_pref + "hiking backpack" +
+                   sep + purse_color + color_pref + "purse" + sep + items_str + qty( "x1" ) +
                    color_end_tag );
         }
 
@@ -793,9 +799,8 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
             backpack_hiking.put_in( purse, pocket_type::CONTAINER );
 
             CHECK( backpack_hiking.tname( 1 ) ==
-                   color_pref + "hiking backpack " +
-                   nesting_sym + " " + purse_color + color_pref + "purse " +
-                   nesting_sym + " 2 items" +
+                   color_pref + "hiking backpack" +
+                   sep + purse_color + color_pref + "purse" + sep + items_str + qty( "x2" ) +
                    color_end_tag );
         }
 
@@ -803,8 +808,8 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
             backpack_hiking.put_in( purse, pocket_type::CONTAINER );
             backpack_hiking.put_in( purse, pocket_type::CONTAINER );
 
-            CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack " + nesting_sym +
-                   " 2 " + purse_color + color_pref + "purses" + color_end_tag );
+            CHECK( backpack_hiking.tname( 1 ) == color_pref + "hiking backpack" + sep +
+                   purse_color + color_pref + "purse" + color_end_tag + qty( "x2" ) );
         }
         SECTION( "dominant nested category" ) {
             REQUIRE( bag.put_in( rock, pocket_type::CONTAINER ).success() );
@@ -818,8 +823,9 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
             REQUIRE( bag.get_category_of_contents().id != bag2.get_category_of_contents().id );
             REQUIRE( backpack_hiking.put_in( bag2, pocket_type::CONTAINER ).success() );
             CHECK( backpack_hiking.tname( 1 ) ==
-                   color_pref + "hiking backpack " + nesting_sym + " 2 " +
-                   colorize( rock.get_category_shallow().name_noun( 2 ), c_magenta ) + " / 3 items" );
+                   color_pref + "hiking backpack" + sep +
+                   colorize( rock.get_category_shallow().name_noun( 1 ), c_magenta ) + qty( "x2" ) +
+                   " / " + items_str + qty( "x3" ) );
         }
     }
     tname::segment_bitset type_only;
@@ -827,14 +833,14 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
     SECTION( "aggregated food stats" ) {
         avatar &u = get_avatar();
         item salt( itype_salt_test );
-        std::string const cat_food_str = salt.get_category_shallow().name_noun( 2 );
+        std::string const cat_food_str = salt.get_category_shallow().name_noun( 1 );
         item pepper( itype_pepper_test );
         item juniper( itype_juniper );
         item ration( itype_protein_bar_evac );
         item carrot( itype_carrot );
         item sauerkraut( itype_sauerkraut_test );
         item bag( itype_bag_plastic );
-        std::string const carrots_tname = carrot.tname( 2, type_only );
+        std::string const carrots_tname = carrot.tname( 1, type_only );
 
         SECTION( "inedible" ) {
             REQUIRE( ( salt.is_food() && pepper.is_food() && juniper.is_food() && ration.is_food() &&
@@ -844,7 +850,8 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
                        u.will_eat( pepper ).value() == edible_rating::INEDIBLE ) );
             REQUIRE( bag.put_in( salt, pocket_type::CONTAINER ).success() );
             REQUIRE( bag.put_in( pepper, pocket_type::CONTAINER ).success() );
-            CHECK( bag.tname( 1 ) == "plastic bag > 2 " + colorize( cat_food_str, c_dark_gray ) );
+            CHECK( bag.tname( 1 ) == "plastic bag" + sep + colorize( cat_food_str,
+                    c_dark_gray ) + qty( "x2" ) );
         }
 
         SECTION( "non-perishable" ) {
@@ -853,7 +860,7 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
                        u.will_eat( ration ).value() == edible_rating::EDIBLE ) );
             REQUIRE( bag.put_in( juniper, pocket_type::CONTAINER ).success() );
             REQUIRE( bag.put_in( ration, pocket_type::CONTAINER ).success() );
-            CHECK( bag.tname( 1 ) == "plastic bag > 2 " + colorize( cat_food_str, c_cyan ) );
+            CHECK( bag.tname( 1 ) == "plastic bag" + sep + colorize( cat_food_str, c_cyan ) + qty( "x2" ) );
         }
 
         SECTION( "perishable" ) {
@@ -906,12 +913,12 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
             REQUIRE( bag.put_in( second_food, pocket_type::CONTAINER ).success() );
             if( same_item ) {
                 CHECK( bag.tname( 1 ) ==
-                       "plastic bag > 2 " +
-                       colorize( carrots_tname + fresh_str + frozen_str, color ) );
+                       "plastic bag" + sep +
+                       colorize( carrots_tname + fresh_str + frozen_str, color ) + qty( "x2" ) );
             } else {
-                CHECK( bag.tname( 1 ) == "plastic bag > 2 " +
+                CHECK( bag.tname( 1 ) == "plastic bag" + sep +
                        colorize( cat_food_str, color ) + fresh_str +
-                       frozen_str );
+                       frozen_str + qty( "x2" ) );
             }
         }
     }
@@ -932,8 +939,8 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
         bool both_unfit = unfit ? GENERATE( true, false ) : false;
         CAPTURE( same_item, damaged, both_damaged, unfit, both_unfit );
 
-        std::string const cat_cl_str = pants.get_category_shallow().name_noun( 2 );
-        std::string const pants_tname = pants.tname( 2, type_only );
+        std::string const cat_cl_str = pants.get_category_shallow().name_noun( 1 );
+        std::string const pants_tname = pants.tname( 1, type_only );
         std::string dura_str = pants.durability_indicator();
         std::string fit_str;
 
@@ -957,11 +964,11 @@ TEST_CASE( "nested_items_tname", "[item][tname]" )
         REQUIRE( bag.put_in( second_item, pocket_type::CONTAINER ).success() );
 
         if( same_item ) {
-            CHECK( bag.tname( 1 ) == "plastic bag > 2 " +
-                   colorize( dura_str + pants_tname + fit_str, c_light_gray ) );
+            CHECK( bag.tname( 1 ) == "plastic bag" + sep +
+                   colorize( dura_str + pants_tname + fit_str, c_light_gray ) + qty( "x2" ) );
         } else {
-            CHECK( bag.tname( 1 ) == "plastic bag > 2 " + dura_str +
-                   colorize( cat_cl_str, c_magenta ) + fit_str );
+            CHECK( bag.tname( 1 ) == "plastic bag" + sep + dura_str +
+                   colorize( cat_cl_str, c_magenta ) + fit_str + qty( "x2" ) );
         }
     }
 }

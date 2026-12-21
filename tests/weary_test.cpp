@@ -9,9 +9,13 @@
 #include "avatar.h"
 #include "calendar.h"
 #include "cata_catch.h"
+#include "character.h"
 #include "coordinates.h"
 #include "creature_tracker.h"
+#include "flexbuffer_json.h"
 #include "game.h"
+#include "json.h"
+#include "json_loader.h"
 #include "options_helpers.h"
 #include "player_helpers.h"
 #include "point.h"
@@ -24,6 +28,9 @@ static const activity_id ACT_PLANT_SEED( "ACT_PLANT_SEED" );
 static const activity_id ACT_READ( "ACT_READ" );
 static const activity_id ACT_VEHICLE( "ACT_VEHICLE" );
 static const activity_id ACT_WAIT( "ACT_WAIT" );
+
+static const efftype_id effect_weary_5( "weary_5" );
+static const efftype_id effect_weary_6( "weary_6" );
 
 static const itype_id itype_milk( "milk" );
 static const itype_id itype_sausage( "sausage" );
@@ -453,4 +460,39 @@ TEST_CASE( "weary_24h_tasks", "[weary][activities]" )
         // just get really high levels of weariness
         CHECK( guy.weariness_level() > 8 );
     }
+}
+
+static void set_weariness_level( Character &you, int level )
+{
+    you.activity_history.set_intake( 0 );
+    int tracker = 0;
+    you.activity_history.debug_set_tracker( tracker );
+    while( you.weariness_level() < level ) {
+        tracker += 1000;
+        you.activity_history.debug_set_tracker( tracker );
+        REQUIRE( tracker < 1000000000 );
+    }
+    REQUIRE( you.weariness_level() == level );
+}
+
+TEST_CASE( "weary_effect_not_duplicated_after_load", "[weary]" )
+{
+    clear_avatar();
+    avatar &guy = get_avatar();
+
+    set_weariness_level( guy, 6 );
+    guy.suffer();
+    REQUIRE( guy.has_effect( effect_weary_6 ) );
+
+    std::ostringstream os;
+    JsonOut jsout( os );
+    guy.serialize( jsout );
+    guy = avatar();
+    guy.deserialize( json_loader::from_string( os.str() ).get_object() );
+    REQUIRE( guy.has_effect( effect_weary_6 ) );
+
+    set_weariness_level( guy, 5 );
+    guy.suffer();
+    CHECK( guy.has_effect( effect_weary_5 ) );
+    CHECK_FALSE( guy.has_effect( effect_weary_6 ) );
 }

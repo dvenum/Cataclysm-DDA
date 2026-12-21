@@ -416,6 +416,16 @@ class recipe
         const std::vector<recipe_proficiency> &get_proficiencies() const {
             return has_steps() ? aggregate_proficiencies_ : proficiencies;
         }
+        // Current time multiplier (>= 1.0) from a single lacking proficiency,
+        // given practice progress and nearby books.
+        static float proficiency_time_malus( const Character &crafter,
+                                             const recipe_proficiency &prof,
+                                             const book_proficiency_bonuses &books );
+        // Current skill penalty from a single lacking proficiency,
+        // given practice progress and nearby books.
+        static float proficiency_skill_malus( const Character &crafter,
+                                              const recipe_proficiency &prof,
+                                              const book_proficiency_bonuses &books );
         // Per-step proficiency time malus (uses step's own proficiency list).
         // book_bonuses: nearby book proficiency bonuses (avoids inventory scan).
         static float proficiency_time_maluses_for_step(

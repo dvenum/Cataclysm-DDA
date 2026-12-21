@@ -7,6 +7,10 @@ on:
     types:
       - completed
 
+permissions:
+  actions: read # to download artifacts of the triggering workflow run
+  issues: write # to post the spell check result as a pull request comment
+  pull-requests: write
 
 jobs:
   post-spell-check-result:

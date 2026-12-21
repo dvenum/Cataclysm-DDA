@@ -2764,6 +2764,7 @@ TEST_CASE( "repairable_and_with_what_tools", "[iteminfo][repair]" )
 TEST_CASE( "disassembly_time_and_yield", "[iteminfo][disassembly]" )
 {
     clear_avatar();
+    override_option opt_dist( "DISTANCE_UNITS", "imperial" );
 
     std::vector<iteminfo_parts> disassemble = { iteminfo_parts::DESCRIPTION_COMPONENTS_DISASSEMBLE };
 
@@ -2773,19 +2774,16 @@ TEST_CASE( "disassembly_time_and_yield", "[iteminfo][disassembly]" )
     CHECK( item_info_str( iron, disassemble ) ==
            "--\n"
            "<color_c_white>Disassembly</color> takes about 20 minutes, requires 1 tool"
-           " with <color_c_cyan>cutting of 2</color> or more and 1 tool with"
-           " <color_c_cyan>screw driving of 1</color> or more and <color_c_white>might"
-           // i do not understand why clang yells two spaces are needed for `and 59in. copper`
-           // but i cannot figure how to fix it properly
-           //NOLINTNEXTLINE(cata-text-style)
-           " yield</color>: 2 electronic scraps, 1 copper, 1 scrap metal, and 59in. copper"
-           " wires.\n" );
+           " with <color_c_cyan>[2+ cutting]</color> and 1 tool with"
+           " <color_c_cyan>[1+ screw driving]</color> and <color_c_white>might"
+           " yield</color>: electronic scrap [x2], copper [x1], scrap metal [x1], and"
+           " copper wire [59in.].\n" );
 
     CHECK( item_info_str( metal, disassemble ) ==
            "--\n"
            "<color_c_white>Disassembly</color> takes about 2 minutes, requires 1 tool"
-           " with <color_c_cyan>metal sawing of 2</color> or more and <color_c_white>might"
-           " yield</color>: 24 TEST small metal sheets.\n" );
+           " with <color_c_cyan>[2+ metal sawing]</color> and <color_c_white>might"
+           " yield</color>: TEST small metal sheet [x24].\n" );
 }
 
 // Related JSON fields:

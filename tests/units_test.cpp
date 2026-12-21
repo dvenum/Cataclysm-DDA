@@ -411,3 +411,29 @@ TEST_CASE( "energy_display", "[units][nogame]" )
     CHECK( units::display( units::from_millijoule( 2147483648LL ) ) == "2147483648 mJ" );
     CHECK( units::display( units::from_millijoule( 4294967296LL ) ) == "4294967296 mJ" );
 }
+
+TEST_CASE( "non_zero_values_are_never_shown_as_zero", "[units][nogame]" )
+{
+    SECTION( "pounds" ) {
+        override_option weight_units_option( "USE_METRIC_WEIGHTS", "lbs" );
+        CHECK( weight_to_string( units::from_milligram( 1 ) ) == "0.01 lbs" );
+        CHECK( weight_to_string( units::from_milligram( 1 ), true ) == "0.01lbs" );
+        CHECK( weight_to_string( units::from_milligram( 1 ), true, true ) == "0.01lbs" );
+        CHECK( weight_to_string( 0_gram ) == "0.00 lbs" );
+        CHECK( weight_to_string( 1000_gram, true ) == "2.20lbs" );
+    }
+
+    SECTION( "metric" ) {
+        override_option weight_units_option( "USE_METRIC_WEIGHTS", "kg" );
+        CHECK( weight_to_string( units::from_milligram( 1 ), true, true ) == "1mg" );
+        CHECK( weight_to_string( 0_gram, true, true ) == "0mg" );
+        CHECK( weight_to_string( 1910_gram, true, true ) == "1.91kg" );
+    }
+
+    SECTION( "volume" ) {
+        override_option volume_units_option( "VOLUME_UNITS", "l" );
+        CHECK( vol_to_string( 1_ml, true, true ) == "1mL" );
+        CHECK( vol_to_string( 0_ml, true, true ) == "0mL" );
+        CHECK( vol_to_string( 1500_ml, true, true ) == "1.5L" );
+    }
+}

@@ -1468,7 +1468,9 @@ static void apply_weariness( Character &you, int level, int old )
      * the old effect then apply the new, effect, because no change will happen
      * if they're equal
      */
-    you.remove_effect( weary_effects[old] );
+    for( const efftype_id &effect : weary_effects ) {
+        you.remove_effect( effect );
+    }
     you.add_effect( weary_effects[level], 1_turns, true );
     apply_weary_message( you, level, old );
 }

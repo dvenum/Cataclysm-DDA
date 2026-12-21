@@ -893,6 +893,9 @@ bool item_pocket::handle_liquid_or_spill( Character &guy, const item_location &p
             if( !liquid_handler::handle_liquid( guy, handled_liquid, std::nullopt, 1 ) ) {
                 return false;
             }
+            if( !parent_container ) {
+                return true;
+            }
             iter = contents.begin(); // liquid handling takes care of source liquid
         } else {
             item i_copy( *iter );
@@ -1353,17 +1356,13 @@ void item_pocket::contents_info( std::vector<iteminfo> &info, int pocket_number,
 
             if( contents_item->made_of_from_type( phase_id::LIQUID ) ) {
                 info.emplace_back( "DESCRIPTION",
-                                   colorize( space + contents_item->display_name(), contents_item->color_in_inventory() ) );
+                                   colorize( space + contents_item->display_name_colored(),
+                                             contents_item->color_in_contents_summary() ) );
                 info.emplace_back( vol_to_info( cont_type_str, desc + space, contents_item->volume() ) );
             } else {
-                if( count > 1 ) {
-                    info.emplace_back( "DESCRIPTION",
-                                       space + std::to_string( count ) + " " + colorize( contents_item->display_name(
-                                                   count ), contents_item->color_in_inventory() ) );
-                } else {
-                    info.emplace_back( "DESCRIPTION",
-                                       space + colorize( contents_item->display_name(), contents_item->color_in_inventory() ) );
-                }
+                info.emplace_back( "DESCRIPTION",
+                                   space + colorize( contents_item->display_name_colored( count > 1 ? count : 0 ),
+                                                     contents_item->color_in_contents_summary() ) );
             }
         }
     }

@@ -8746,7 +8746,7 @@ point_rel_sm game::place_player( const tripoint_bub_ms &dest_loc, bool quick )
                             names.push_back( tmpitem.tname( tmpitem.charges ) );
                             counts.push_back( tmpitem.charges );
                         } else {
-                            names.push_back( tmpitem.display_name( 1 ) );
+                            names.push_back( tmpitem.display_name() );
                             counts.push_back( 1 );
                         }
                         items.push_back( tmpitem );
@@ -8756,11 +8756,7 @@ point_rel_sm game::place_player( const tripoint_bub_ms &dest_loc, bool quick )
                     }
                 }
                 for( size_t i = 0; i < names.size(); ++i ) {
-                    if( !items[i].count_by_charges() ) {
-                        names[i] = items[i].display_name( counts[i] );
-                    } else {
-                        names[i] = items[i].tname( counts[i] );
-                    }
+                    names[i] = items[i].tname( counts[i] );
                 }
                 int and_the_rest = 0;
                 for( size_t i = 0; i < names.size(); ++i ) {

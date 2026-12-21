@@ -45,6 +45,7 @@
 #include "translations.h"
 #include "type_id.h"
 #include "units.h"
+#include "units_utility.h"
 #include "value_ptr.h"
 
 static const flag_id json_flag_HINT_THE_LOCATION( "HINT_THE_LOCATION" );
@@ -258,6 +259,7 @@ std::string contents( item const &it, unsigned int /* quantity */,
                       segment_bitset const &segments )
 {
     item_contents const &contents = it.get_contents();
+    std::string const separator = " " + colorize( ">", c_light_gray ) + " ";
     if( item::aggregate_t aggi = it.aggregated_contents();
         segments[tname::segments::CONTENTS_FULL] && aggi ) {
 
@@ -275,41 +277,36 @@ std::string contents( item const &it, unsigned int /* quantity */,
         abrev.set( tname::segments::CONTENTS_ABREV, aggi_count == 1 );
         abrev.set( tname::segments::CATEGORY,
                    abrev[tname::segments::CATEGORY] && !abrev[tname::segments::TYPE] );
-        std::string const contents_tname = contents_item.tname( aggi_count, abrev );
+        std::string const contents_tname = contents_item.tname( 1, abrev );
         std::string const ctnc = abrev[tname::segments::CATEGORY]
                                  ? contents_tname
-                                 : colorize( contents_tname, contents_item.color_in_inventory() );
+                                 : colorize( contents_tname, contents_item.color_in_contents_summary() );
 
         // Don't append an item count for single items, or items that are ammo-exclusive
         // (eg: quivers), as they format their own counts.
-        if( total_count > 1 && it.ammo_types().empty() ) {
-            if( total_count == aggi_count ) {
-                return string_format(
-                           segments[tname::segments::CONTENTS_COUNT]
-                           //~ [container item name] " > [count or volume or weight or length (depending on type)] [type]"
-                           ? npgettext( "item name", " > %1$s %2$s", " > %1$s %2$s", total_count )
-                           : " > %2$s",
-                           contents_item.type->item_measure_prefix( total_count ),
-                           ctnc );
-            }
-            return string_format(
-                       segments[tname::segments::CONTENTS_COUNT]
-                       //~ [container item name] " > [count] [type] / [total] items"
-                       ? npgettext( "item name", " > %1$zd %2$s / %3$zd item", " > %1$zd %2$s / %3$zd items", total_count )
-                       : " > %2$s",
-                       aggi_count, ctnc, total_count );
+        if( !segments[tname::segments::CONTENTS_COUNT] || !it.ammo_types().empty() ) {
+            return string_format( "%s%s", separator, ctnc );
         }
-        return string_format( " > %1$s", ctnc );
+        if( total_count == aggi_count || total_count <= 1 ) {
+            if( total_count <= 1 && !contents_item.is_measured_quantity() ) {
+                return string_format( "%s%s", separator, ctnc );
+            }
+            return string_format( "%s%s%s", separator, ctnc,
+                                  item::bracketed_quantity( contents_item.quantity_text( total_count ), true ) );
+        }
+        return string_format( "%s%s%s / %s%s", separator, ctnc,
+                              item::bracketed_quantity( contents_item.quantity_text( aggi_count ), true ),
+                              colorize( _( "items" ), c_light_gray ),
+                              item::bracketed_quantity( stack_size_to_string( total_count ), true ) );
 
     } else if( segments[tname::segments::CONTENTS_ABREV] && !contents.empty_container() &&
                contents.num_item_stacks() != 0 ) {
-        std::string const suffix =
-            segments[tname::segments::CONTENTS_COUNT]
-            ? npgettext( "item name",
-                         //~ [container item name] " > [count] item"
-                         " > %1$zd item", " > %1$zd items", contents.num_item_stacks() )
-            : _( " > items" );
-        return string_format( suffix, contents.num_item_stacks() );
+        if( !segments[tname::segments::CONTENTS_COUNT] ) {
+            return separator + colorize( _( "items" ), c_light_gray );
+        }
+        return string_format( "%s%s%s", separator, colorize( _( "items" ), c_light_gray ),
+                              item::bracketed_quantity(
+                                  stack_size_to_string( contents.num_item_stacks() ), true ) );
     }
     return {};
 }
@@ -665,7 +662,7 @@ std::string relic_charges( item const &it, unsigned int /* quantity */,
                            segment_bitset const &/* segments */ )
 {
     if( it.is_relic() && it.relic_data->max_charges() > 0 && it.relic_data->charges_per_use() > 0 ) {
-        return string_format( " (%d/%d)", it.relic_data->charges(), it.relic_data->max_charges() );
+        return string_format( " [%d/%d]", it.relic_data->charges(), it.relic_data->max_charges() );
     }
     return {};
 }

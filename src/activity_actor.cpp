@@ -7976,7 +7976,7 @@ static void debug_drop_list( const std::vector<drop_or_stash_item_info> &items )
             // some items could have been destroyed by e.g. monster attack
             continue;
         }
-        res += string_format( "Drop %d %s\n", it.count(), loc->display_name( it.count() ) );
+        res += string_format( "Drop %s\n", loc->display_name( it.count() ) );
     }
     popup( res, PF_GET_KEY );
 }

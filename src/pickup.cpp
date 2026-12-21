@@ -65,12 +65,12 @@ static void show_pickup_message( const PickupMap &mapPickup )
     for( const auto &entry : mapPickup ) {
         if( entry.second.first.invlet != 0 ) {
             add_msg( _( "You pick up: %d %s [%c]" ), entry.second.second,
-                     entry.second.first.display_name( entry.second.second ), entry.second.first.invlet );
+                     entry.second.first.tname( entry.second.second ), entry.second.first.invlet );
         } else if( entry.second.first.count_by_charges() ) {
             add_msg( _( "You pick up: %s" ), entry.second.first.display_name( entry.second.second ) );
         } else {
             add_msg( _( "You pick up: %d %s" ), entry.second.second,
-                     entry.second.first.display_name( entry.second.second ) );
+                     entry.second.first.tname( entry.second.second ) );
         }
     }
 }
@@ -105,7 +105,7 @@ static pickup_answer handle_problematic_pickup( const item &it, const std::strin
     bool can_pickup = u.can_stash( empty_it ) && u.can_pickWeight( empty_it );
 
     if( it.is_bucket_nonempty() ) {
-        amenu.addentry( WIELD, true, 'w', _( "Wield %s" ), it.display_name() );
+        amenu.addentry( WIELD, true, 'w', _( "Wield %s" ), it.display_name_colored() );
         amenu.addentry( SPILL, can_pickup, 's', _( "Spill contents of %s, then pick up %s" ),
                         it.tname(), it.display_name() );
     }

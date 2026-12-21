@@ -273,16 +273,16 @@ TEST_CASE( "display_name_multi_well_per_well_counts", "[multimag][display]" )
         item gun = make_loaded_glock();
         const std::string name = remove_color_tags( gun.display_name() );
         CAPTURE( name );
-        CHECK( name.find( "(15/15" ) != std::string::npos );
+        CHECK( name.find( "[15/15" ) != std::string::npos );
     }
 
-    SECTION( "dual loaded wells: per-well counts in single paren" ) {
+    SECTION( "dual loaded wells: per-well counts in single bracket" ) {
         item gun = make_dual_well_gun();
         const std::string name = remove_color_tags( gun.display_name() );
         CAPTURE( name );
-        // Both well counts appear, comma-separated, inside one outer paren.
-        const size_t open = name.find( '(' );
-        const size_t close = name.find( ')', open );
+        // Both well counts appear, comma-separated, inside one outer bracket.
+        const size_t open = name.find( '[' );
+        const size_t close = name.find( ']', open );
         REQUIRE( open != std::string::npos );
         REQUIRE( close != std::string::npos );
         const std::string inner = name.substr( open + 1, close - open - 1 );
@@ -298,8 +298,8 @@ TEST_CASE( "display_name_multi_well_per_well_counts", "[multimag][display]" )
         gun.put_in( make_loaded_stanag(), pocket_type::MAGAZINE_WELL );
         const std::string name = remove_color_tags( gun.display_name() );
         CAPTURE( name );
-        const size_t open = name.find( '(' );
-        const size_t close = name.find( ')', open );
+        const size_t open = name.find( '[' );
+        const size_t close = name.find( ']', open );
         REQUIRE( open != std::string::npos );
         REQUIRE( close != std::string::npos );
         const std::string inner = name.substr( open + 1, close - open - 1 );

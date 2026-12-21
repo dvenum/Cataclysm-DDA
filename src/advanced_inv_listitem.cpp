@@ -10,7 +10,7 @@ advanced_inv_listitem::advanced_inv_listitem( const item_location &an_item, int 
     : idx( index )
     , area( area )
     , id( an_item->typeId() )
-    , name( an_item->tname( count ) )
+    , name( an_item->tname() )
     , name_without_prefix( an_item->tname( 1, tname::tname_sort_key ) )
     , contents_count( an_item->aggregated_contents().count )
     , autopickup( get_auto_pickup().has_rule( & * an_item ) )

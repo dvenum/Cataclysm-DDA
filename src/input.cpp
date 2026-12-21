@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <functional>
 #include <initializer_list>
@@ -864,6 +865,11 @@ std::string input_manager::get_keyname( int ch, input_event_t inp_type, bool por
     if( portable ) {
         return std::string( "UNKNOWN_" ) + int_to_str( ch );
     } else {
+        if( ch > char_key_end && ch <= 0x10FFFF
+            && !( ch >= 0x7F && ch < 0xA0 )
+            && !( ch >= 0xD800 && ch <= 0xDFFF ) ) {
+            return utf32_to_utf8( static_cast<uint32_t>( ch ) );
+        }
         return string_format( _( "unknown key %ld" ), ch );
     }
 }

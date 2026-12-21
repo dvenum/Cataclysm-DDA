@@ -31,6 +31,7 @@ TEST_CASE( "monster_speed_description", "[monster][speed_description]" )
      */
 
     auto get_speed_string = []( const mtype_id & mon_id ) {
+        clear_map_without_vision();
         clear_avatar();
         monster mon( mon_id );
         return monster::speed_description(

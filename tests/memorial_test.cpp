@@ -101,6 +101,7 @@ TEST_CASE( "memorials", "[memorial]" )
 {
     memorial_logger &m = get_memorial();
     m.clear();
+    clear_map_without_vision();
     clear_avatar();
     // A monster is spawned next to the avatar below; don't let creatures left by earlier
     // tests occupy that tile.

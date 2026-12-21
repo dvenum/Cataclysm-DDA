@@ -32,6 +32,8 @@
 #include "stats_tracker.h"
 #include "type_id.h"
 
+class cata_path;
+
 static const event_statistic_id event_statistic_avatar_damage_taken( "avatar_damage_taken" );
 static const event_statistic_id event_statistic_avatar_id( "avatar_id" );
 static const event_statistic_id

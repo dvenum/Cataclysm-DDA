@@ -97,6 +97,7 @@
 #include "translations.h"
 #include "trap.h"
 #include "units.h"
+#include "units_utility.h"
 #include "value_ptr.h"
 #include "vitamin.h"
 #include "vpart_position.h"
@@ -1283,6 +1284,16 @@ nc_color item::get_fault_color( const nc_color base_color ) const
 
 nc_color item::color_in_inventory( const Character *const ch ) const
 {
+    return inventory_color( ch, true );
+}
+
+nc_color item::color_in_contents_summary() const
+{
+    return inventory_color( nullptr, false );
+}
+
+nc_color item::inventory_color( const Character *const ch, const bool filthy_counts ) const
+{
     const Character &player_character = ch ? *ch : get_player_character();
 
     // Only item not otherwise colored gets colored as favorite
@@ -1312,7 +1323,7 @@ nc_color item::color_in_inventory( const Character *const ch ) const
     } else if( is_armor() && player_character.has_trait( trait_WOOLALLERGY ) &&
                ( made_of( material_wool ) || has_own_flag( flag_wooled ) ) ) {
         ret = c_red;
-    } else if( is_filthy() || has_own_flag( flag_DIRTY ) ) {
+    } else if( filthy_counts && ( is_filthy() || has_own_flag( flag_DIRTY ) ) ) {
         ret = c_brown;
     } else if( ( is_relic() && !has_flag( flag_MUNDANE ) ) || has_flag( flag_RELIC_PINK ) ) {
         ret = c_pink;
@@ -1724,29 +1735,80 @@ std::string item::display_money( unsigned int quantity, unsigned int total,
     }
 }
 
-std::string item::display_name( unsigned int quantity, bool color_faults ) const
+std::string item::display_name( unsigned int quantity ) const
 {
-    std::string name = tname( quantity, tname::default_tname, color_faults );
-    std::string sidetxt;
-    std::string amt;
-    std::string cable;
+    return build_display_name( quantity, false );
+}
 
+std::string item::display_name_colored( unsigned int quantity ) const
+{
+    return build_display_name( quantity, true );
+}
+
+std::string item::build_display_name( unsigned int quantity, bool colored ) const
+{
+    std::string name = tname( 1, tname::default_tname, colored );
+    const unsigned int stack_size = quantity > 0 ? quantity : 1;
+    std::string stack;
+    if( !count_by_charges() && !has_flag( flag_PSEUDO ) &&
+        ( stack_size > 1 || is_measured_quantity() ) ) {
+        stack = bracketed_quantity( quantity_text( stack_size ), colored );
+    }
+    return string_format( "%s%s%s%s%s", name, body_side_suffix(),
+                          amount_suffix( quantity, colored ), stack, cable_length_suffix( colored ) );
+}
+
+std::string item::display_name_with_quantity( const std::string &quantity ) const
+{
+    std::string name = tname( 1, tname::default_tname, true );
+    const std::string amount = count_by_charges() ? std::string() : amount_suffix( 0, true );
+    return string_format( "%s%s%s%s%s", name, body_side_suffix(), amount,
+                          bracketed_quantity( quantity, true ), cable_length_suffix( true ) );
+}
+
+bool item::is_measured_quantity() const
+{
+    return type->display_type != item_display_type::DEFAULT || made_of( phase_id::LIQUID );
+}
+
+std::string item::quantity_text( unsigned int quantity ) const
+{
+    return is_measured_quantity() ? type->item_measure_prefix( quantity )
+           : stack_size_to_string( quantity );
+}
+
+std::string item::bracketed_quantity( const std::string &inner, bool colored )
+{
+    const std::string bracketed = "[" + inner + "]";
+    return " " + ( colored ? colorize( bracketed, c_light_gray ) : bracketed );
+}
+
+std::string item::body_side_suffix() const
+{
     switch( get_side() ) {
         case side::BOTH:
         case side::num_sides:
             break;
         case side::LEFT:
-            sidetxt = string_format( " (%s)", _( "left" ) );
-            break;
+            return string_format( " (%s)", _( "left" ) );
         case side::RIGHT:
-            sidetxt = string_format( " (%s)", _( "right" ) );
-            break;
+            return string_format( " (%s)", _( "right" ) );
     }
+    return std::string();
+}
+
+std::string item::amount_suffix( unsigned int quantity, bool colored ) const
+{
+    std::string amt;
     avatar &player_character = get_avatar();
     int amount = 0;
     int max_amount = 0;
     bool show_amt = false;
     bool amt_built_for_multimag = false;
+    bool charge_quantity = false;
+    const auto wrap = [colored]( const std::string & inner ) {
+        return bracketed_quantity( inner, colored );
+    };
     // We should handle infinite charges properly in all cases.
     if( is_book() && get_chapters() > 0 ) {
         // a book which has remaining unread chapters
@@ -1882,7 +1944,7 @@ std::string item::display_name( unsigned int quantity, bool color_faults ) const
                 }
                 joined += segments[i];
             }
-            amt = " (" + joined + ")";
+            amt = wrap( joined );
             amt_built_for_multimag = true;
         } else {
             show_amt = true;
@@ -1919,7 +1981,8 @@ std::string item::display_name( unsigned int quantity, bool color_faults ) const
         show_amt = !has_flag( flag_RELOAD_AND_SHOOT );
     } else if( count_by_charges() && !has_infinite_charges() ) {
         // A chargeable item
-        amount = charges;
+        amount = quantity > 0 ? static_cast<int>( quantity ) : charges;
+        charge_quantity = true;
         const itype *adata = ammo_data();
         if( adata ) {
             max_amount = ammo_capacity( adata->ammo->type );
@@ -1952,7 +2015,10 @@ std::string item::display_name( unsigned int quantity, bool color_faults ) const
     }
 
     if( !amt_built_for_multimag ) {
-        if( ( amount || show_amt ) && !has_flag( flag_PSEUDO ) ) {
+        const bool show = charge_quantity && !is_money()
+                          ? is_measured_quantity() || amount > 1
+                          : amount || show_amt;
+        if( show && !has_flag( flag_PSEUDO ) ) {
             if( is_money() ) {
                 amt = " " + format_money( amount );
             } else {
@@ -1974,14 +2040,12 @@ std::string item::display_name( unsigned int quantity, bool color_faults ) const
                     } else {
                         charges_color = c_light_green;
                     }
-                    amt = string_format( " (%s%s)",
-                                         colorize( string_format( "%s/%s",
-                                                   type->item_measure_prefix( amount ),
-                                                   type->item_measure_prefix( max_amount ) ),
-                                                   charges_color ),
-                                         ammotext );
-                } else  {
-                    amt = string_format( " (%s%s)", type->item_measure_prefix( amount ), ammotext );
+                    amt = wrap( colorize( string_format( "%s/%s", type->item_measure_prefix( amount ),
+                                                         type->item_measure_prefix( max_amount ) ),
+                                          charges_color ) + ammotext );
+                } else {
+                    amt = wrap( ( charge_quantity ? quantity_text( amount ) : type->item_measure_prefix( amount ) ) +
+                                ammotext );
                 }
             }
         } else if( !ammotext.empty() ) {
@@ -1989,15 +2053,24 @@ std::string item::display_name( unsigned int quantity, bool color_faults ) const
         }
     }
 
+    return amt;
+}
+
+std::string item::cable_length_suffix( bool colored ) const
+{
+    std::string cable;
+
     if( has_link_data() ) {
         std::string extensions = cables().empty() ? "" : string_format( "+%d", cables().size() );
         const int link_len = link_length();
         const int link_max_len = max_link_length();
         if( link_len <= -2 ) {
-            cable = string_format( _( " (-/%1$d cable%2$s)" ), link_max_len, extensions );
+            cable = bracketed_quantity( string_format( _( "-/%1$d cable%2$s" ), link_max_len, extensions ),
+                                        colored );
         } else if( link_len == -1 ) {
-            cable = string_format( _( " (%1$s cable%2$s)" ),
-                                   colorize( string_format( "×/%d", link_max_len ), c_light_red ), extensions );
+            cable = bracketed_quantity( string_format( _( "%1$s cable%2$s" ),
+                                        colorize( string_format( "×/%d", link_max_len ), c_light_red ),
+                                        extensions ), colored );
         } else {
             nc_color cable_color;
             const double ratio = static_cast<double>( link_len ) / static_cast<double>( link_max_len );
@@ -2008,12 +2081,13 @@ std::string item::display_name( unsigned int quantity, bool color_faults ) const
             } else {
                 cable_color = c_red;
             }
-            cable = string_format( " (%s)", colorize( string_format( _( "%d/%d cable%s" ),
-                                   link_max_len - link_len, link_max_len, extensions ), cable_color ) );
+            cable = bracketed_quantity( colorize( string_format( _( "%d/%d cable%s" ),
+                                                  link_max_len - link_len, link_max_len, extensions ),
+                                                  cable_color ), colored );
         }
     }
 
-    return string_format( "%s%s%s%s", name, sidetxt, amt, cable );
+    return cable;
 }
 
 nc_color item::color() const

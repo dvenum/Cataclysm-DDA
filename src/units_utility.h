@@ -138,6 +138,9 @@ double convert_volume( int volume, int *out_scale );
 std::string vol_to_string( const units::volume &vol, bool compact = false,
                            bool remove_trailing_zeroes = false );
 
+/** format a count of identical items for display, e.g. 3 becomes "x3" */
+std::string stack_size_to_string( int stack_size );
+
 /** convert any type of unit to a string readable by a human */
 std::string unit_to_string( const units::volume &unit, bool compact = false,
                             bool remove_trailing_zeroes = false );

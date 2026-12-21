@@ -1156,13 +1156,13 @@ TEST_CASE( "result_info_batch_scaling", "[crafting][gui][result_info]" )
     Character &guy = setup_character();
     const recipe &rec = recipe_cudgel_test_no_tools.obj();
 
-    // batch_size=5, makes_amount=1 -> total_quantity=5 -> " (5)" appended
+    // batch_size=5, makes_amount=1 -> total_quantity=5 -> " [x5]" appended
     std::vector<iteminfo> info_batch5 = recipe_result_info( rec, guy, 5, 80 );
-    CHECK( info_has_text( info_batch5, "(5)" ) );
+    CHECK( info_has_text( info_batch5, "[x5]" ) );
 
     // batch_size=1, makes_amount=1 -> total_quantity=1 -> no count appended
     std::vector<iteminfo> info_batch1 = recipe_result_info( rec, guy, 1, 80 );
-    CHECK_FALSE( info_has_text( info_batch1, "(1)" ) );
+    CHECK_FALSE( info_has_text( info_batch1, "[x1]" ) );
 }
 
 TEST_CASE( "result_info_varsize_poor_fit_warning", "[crafting][gui][result_info]" )

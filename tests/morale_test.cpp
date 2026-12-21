@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -9,10 +10,14 @@
 #include "calendar.h"
 #include "cata_catch.h"
 #include "character.h"
+#include "character_attire.h"
 #include "debug.h"
 #include "coordinates.h"
+#include "flexbuffer_json.h"
 #include "item.h"
 #include "item_location.h"
+#include "json.h"
+#include "json_loader.h"
 #include "map.h"
 #include "map_helpers.h"
 #include "map_helpers_tests.h"
@@ -29,11 +34,14 @@ static const efftype_id effect_hot( "hot" );
 static const efftype_id effect_took_prozac( "took_prozac" );
 
 static const itype_id itype_boots( "boots" );
+static const itype_id itype_debug_backpack( "debug_backpack" );
 static const itype_id itype_legpouch( "legpouch" );
+static const itype_id itype_prozac( "prozac" );
 static const itype_id itype_shotgun_s( "shotgun_s" );
 static const itype_id itype_tinfoil_hat( "tinfoil_hat" );
 
 static const morale_type morale_book( "morale_book" );
+static const morale_type morale_cold( "morale_cold" );
 static const morale_type morale_food_bad( "morale_food_bad" );
 static const morale_type morale_food_good( "morale_food_good" );
 static const morale_type morale_killed_innocent( "morale_killed_innocent" );
@@ -51,6 +59,14 @@ static const trait_id trait_MASOCHIST( "MASOCHIST" );
 static const trait_id trait_OPTIMISTIC( "OPTIMISTIC" );
 static const trait_id trait_PLANT( "PLANT" );
 static const trait_id trait_ROOTS1( "ROOTS1" );
+
+static void save_and_load( const avatar &from, avatar &to )
+{
+    std::ostringstream os;
+    JsonOut jsout( os );
+    from.serialize( jsout );
+    to.deserialize( json_loader::from_string( os.str() ).get_object() );
+}
 
 TEST_CASE( "player_morale_empty", "[player_morale]" )
 {
@@ -786,5 +802,55 @@ TEST_CASE( "morale_mutation_state_after_load_like_sequence", "[player_morale]" )
         dummy.check_and_recover_morale();
         CHECK( m.has( morale_food_good ) == 20 );
         CHECK( m.has( morale_perm_constrained ) == -10 );
+    }
+}
+
+TEST_CASE( "morale_effect_state_restored_on_load", "[player_morale][prozac]" )
+{
+    clear_avatar();
+    avatar &you = get_avatar();
+    avatar loaded;
+
+    SECTION( "active prozac" ) {
+        you.toggle_trait( trait_MASOCHIST );
+        you.mod_pain( 30 );
+        you.add_effect( effect_took_prozac, 12_hours );
+        const int masochist_bonus = you.has_morale( morale_perm_masochist );
+        REQUIRE( masochist_bonus > 0 );
+
+        save_and_load( you, loaded );
+        REQUIRE( loaded.has_effect( effect_took_prozac ) );
+        CHECK( loaded.has_morale( morale_perm_masochist ) == masochist_bonus );
+        CHECK( capture_debugmsg_during( [&loaded]() {
+            loaded.check_and_recover_morale();
+        } ).empty() );
+
+        loaded.worn.wear_item( loaded, item( itype_debug_backpack ), false, false );
+        item_location pill = loaded.i_add( item( itype_prozac, calendar::turn ) );
+        REQUIRE( pill );
+        const int stim_before = loaded.get_stim();
+        loaded.consume( pill );
+        CHECK( loaded.get_stim() == stim_before - 2 );
+        CHECK( capture_debugmsg_during( [&loaded]() {
+            loaded.check_and_recover_morale();
+        } ).empty() );
+    }
+
+    SECTION( "no prozac" ) {
+        save_and_load( you, loaded );
+        REQUIRE_FALSE( loaded.has_effect( effect_took_prozac ) );
+        CHECK( capture_debugmsg_during( [&loaded]() {
+            loaded.check_and_recover_morale();
+        } ).empty() );
+    }
+
+    SECTION( "cold body part" ) {
+        you.add_effect( effect_cold, 1_hours, body_part_torso, false, 3 );
+        REQUIRE( you.has_effect( effect_cold, body_part_torso ) );
+
+        save_and_load( you, loaded );
+        REQUIRE_FALSE( loaded.has_morale( morale_cold ) );
+        loaded.update_morale();
+        CHECK( loaded.has_morale( morale_cold ) < 0 );
     }
 }

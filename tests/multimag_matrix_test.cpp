@@ -308,8 +308,8 @@ int pocket_count_for( const item &it )
 
 int segments_in_display( std::string_view display )
 {
-    const std::size_t lparen = display.rfind( '(' );
-    const std::size_t rparen = display.rfind( ')' );
+    const std::size_t lparen = display.rfind( '[' );
+    const std::size_t rparen = display.rfind( ']' );
     if( lparen == std::string_view::npos || rparen == std::string_view::npos ||
         rparen <= lparen ) {
         return 0;

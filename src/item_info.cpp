@@ -4024,14 +4024,11 @@ void item::contents_info( std::vector<iteminfo> &info, const iteminfo_query *par
         if( contents_item->made_of_from_type( phase_id::LIQUID ) ) {
             units::volume contents_volume = contents_item->volume() * batch;
             info.emplace_back( "DESCRIPTION",
-                               colorize( contents_item->display_name(), contents_item->color_in_inventory() ) );
+                               colorize( contents_item->display_name_colored(), contents_item->color_in_contents_summary() ) );
             info.emplace_back( vol_to_info( "CONTAINER", description + space, contents_volume ) );
         } else {
-            std::string name;
-            if( count > 1 ) {
-                name += std::to_string( count ) + " ";
-            }
-            name += colorize( contents_item->display_name( count ), contents_item->color_in_inventory() );
+            const std::string name = colorize( contents_item->display_name_colored( count > 1 ? count : 0 ),
+                                               contents_item->color_in_contents_summary() );
             info.emplace_back( "DESCRIPTION", name );
             info.emplace_back( "DESCRIPTION", description.translated() );
         }

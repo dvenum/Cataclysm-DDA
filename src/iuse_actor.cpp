@@ -2193,8 +2193,8 @@ void salvage_actor::cut_up( Character &p, item_location &cut ) const
                 result.charges = amount;
                 amount = 1;
             }
-            add_msg( m_good, n_gettext( "Salvaged %1$i %2$s.", "Salvaged %1$i %2$s.", amount ),
-                     amount, result.display_name( amount ) );
+            add_msg( m_good, n_gettext( "Salvaged %1$i %2$s.", "Salvaged %1$i %2$s.", salvaged_mat.second ),
+                     salvaged_mat.second, result.tname( salvaged_mat.second ) );
             if( filthy ) {
                 result.set_flag( flag_FILTHY );
             }
@@ -4309,7 +4309,7 @@ bodypart_id heal_actor::use_healing_item( Character &healer, Character &patient,
                 add_msg( m_info, _( "Never mind." ) );
                 return bodypart_str_id::NULL_ID().id(); // canceled
             }
-            if( patient.has_wounds( healed.id() ) ) {
+            if( patient.has_fixable_wounds( healed.id() ) ) {
                 const std::vector<wound> &wounds = patient.wounds_on( healed.id() );
                 // Wounds this item can't treat don't block its normal use (a bandage
                 // is still needed for hp regen); only offer wound treatment when

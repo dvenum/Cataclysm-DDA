@@ -343,6 +343,9 @@ std::string weight_to_string( const units::mass &weight, const bool compact,
     const int default_decimal_places = 2;
     std::pair<double, std::string> converted_weight = convert_weight_pretty( weight );
     converted_weight.first = round_with_places( converted_weight.first, default_decimal_places );
+    if( converted_weight.first == 0.0 && to_milligram( weight ) > 0 ) {
+        converted_weight.first = 1.0 / std::pow( 10.0, default_decimal_places );
+    }
     std::string string_to_format = remove_trailing_zeroes ? "%g%s%s" : "%." +
                                    std::to_string( default_decimal_places ) + "f%s%s";
     return string_format( string_to_format, converted_weight.first, compact ? "" : " ",
@@ -424,10 +427,18 @@ std::string vol_to_string( const units::volume &vol, const bool compact,
     const int default_decimal_places = 3;
     std::pair<double, std::string> converted_volume = convert_volume_pretty( vol );
     converted_volume.first = round_with_places( converted_volume.first, default_decimal_places );
+    if( converted_volume.first == 0.0 && to_milliliter( vol ) > 0 ) {
+        converted_volume.first = 1.0 / std::pow( 10.0, default_decimal_places );
+    }
     std::string string_to_format = remove_trailing_zeroes ? "%g%s%s" : "%." +
                                    std::to_string( default_decimal_places ) + "f%s%s";
     return string_format( string_to_format, converted_volume.first, compact ? "" : " ",
                           converted_volume.second );
+}
+
+std::string stack_size_to_string( const int stack_size )
+{
+    return "x" + std::to_string( stack_size );
 }
 
 std::string unit_to_string( const units::volume &unit, const bool compact,

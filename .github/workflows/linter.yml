@@ -50,7 +50,7 @@ jobs:
 
     - run: sudo apt-get install astyle
 
-    - run: make -k astyle-fast style-all-json-parallel; git diff --quiet
+    - run: make -k astyle-fast style-all-json-parallel; git diff --exit-code
 
     - name: Create pr comment artifacts
       if: ${{ failure() }}

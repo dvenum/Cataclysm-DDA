@@ -181,39 +181,42 @@ bool monster::will_move_to( map *here, const tripoint_bub_ms &p ) const
         }
     }
 
-    if( here->has_flag( ter_furn_flag::TFLAG_MON_AVOID_STRICT, p ) ) {
+    // All terrain/furniture flags of this tile in one submap lookup; this is
+    // asked for every candidate step of every moving monster.
+    const enum_bitset<ter_furn_flag> tile_flags = here->ter_furn_flags_at( p );
+    if( tile_flags[ter_furn_flag::TFLAG_MON_AVOID_STRICT] ) {
         return false;
     }
 
+    const bool climbable = tile_flags[ter_furn_flag::TFLAG_CLIMBABLE];
     if( !here->passable_skip_fields( p ) ||
-        here->has_flag( ter_furn_flag::TFLAG_CLIMBABLE, p ) ||
+        climbable ||
         ( !impassable_field_ids.empty() &&
           !is_immune_fields( impassable_field_ids ) ) ) {
         if( digging() ) {
-            if( !here->has_flag( ter_furn_flag::TFLAG_BURROWABLE, p ) ) {
+            if( !tile_flags[ter_furn_flag::TFLAG_BURROWABLE] ) {
                 return false;
             }
-        } else if( !( can_climb() &&
-                      here->has_flag( ter_furn_flag::TFLAG_CLIMBABLE, p ) ) ) {
+        } else if( !( can_climb() && climbable ) ) {
             return false;
         }
     }
 
     if( !here->has_vehicle_floor( p ) ) {
         if( !can_submerge() && !flies() &&
-            here->has_flag( ter_furn_flag::TFLAG_DEEP_WATER, p ) ) {
+            tile_flags[ter_furn_flag::TFLAG_DEEP_WATER] ) {
             return false;
         }
     }
 
     // digging monster can ONLY move underground?
-    if( digs() && !here->has_flag( ter_furn_flag::TFLAG_DIGGABLE, p ) &&
-        !here->has_flag( ter_furn_flag::TFLAG_BURROWABLE, p ) ) {
+    if( digs() && !tile_flags[ter_furn_flag::TFLAG_DIGGABLE] &&
+        !tile_flags[ter_furn_flag::TFLAG_BURROWABLE] ) {
         return false;
     }
     // one dimensional creatures can ONLY move in their home dimension
     if( has_flag( mon_flag_ONE_DIMENSIONAL_X ) &&
-        ( !here->has_flag( ter_furn_flag::TFLAG_ONE_DIMENSIONAL_X, p ) ||
+        ( !tile_flags[ter_furn_flag::TFLAG_ONE_DIMENSIONAL_X] ||
           // In the off chance a multidimensional vehicle enters a one dimensional
           // tile
           ( here->veh_at( p ) && !here->veh_at( pos_bub() ) ) ) ) {
@@ -221,14 +224,14 @@ bool monster::will_move_to( map *here, const tripoint_bub_ms &p ) const
     }
 
     if( has_flag( mon_flag_ONE_DIMENSIONAL_Y ) &&
-        ( !here->has_flag( ter_furn_flag::TFLAG_ONE_DIMENSIONAL_Y, p ) ||
+        ( !tile_flags[ter_furn_flag::TFLAG_ONE_DIMENSIONAL_Y] ||
           // In the off chance a multidimensional vehicle enters a one dimensional
           // tile
           ( here->veh_at( p ) && !here->veh_at( pos_bub() ) ) ) ) {
         return false;
     }
     if( has_flag( mon_flag_ONE_DIMENSIONAL_Z ) &&
-        ( !here->has_flag( ter_furn_flag::TFLAG_ONE_DIMENSIONAL_Z, p ) ||
+        ( !tile_flags[ter_furn_flag::TFLAG_ONE_DIMENSIONAL_Z] ||
           // In the off chance a multidimensional vehicle enters a one dimensional
           // tile
           ( here->veh_at( p ) && !here->veh_at( pos_bub() ) ) ) ) {
@@ -236,8 +239,8 @@ bool monster::will_move_to( map *here, const tripoint_bub_ms &p ) const
     }
 
     if( has_flag( mon_flag_AQUATIC ) &&
-        ( !( here->has_flag( ter_furn_flag::TFLAG_SWIMMABLE, p ) ||
-             here->has_flag( ter_furn_flag::TFLAG_SWIM_UNDER, p ) ) ||
+        ( !( tile_flags[ter_furn_flag::TFLAG_SWIMMABLE] ||
+             tile_flags[ter_furn_flag::TFLAG_SWIM_UNDER] ) ||
           // AQUATIC (confined to water) monster avoid vehicles, unless they are
           // already underneath one
           ( here->veh_at( p ) && !here->veh_at( pos_bub() ) ) ) ) {
@@ -353,26 +356,28 @@ bool monster::can_reach_to( const tripoint_bub_ms &p ) const
     map &here = get_map();
     const tripoint_bub_ms &current_p = pos_bub();
     if( p.z() > posz() && z_is_valid( posz() ) ) {
-        if( here.has_flag( ter_furn_flag::TFLAG_RAMP_UP,
-                           p + tripoint_rel_ms::below ) ) {
+        if( here.ter_furn_flags_at( p + tripoint_rel_ms::below
+                                    )[ter_furn_flag::TFLAG_RAMP_UP] ) {
             return true;
         }
-        if( ( !here.has_flag( ter_furn_flag::TFLAG_GOES_UP, current_p ) &&
+        const enum_bitset<ter_furn_flag> cur_flags = here.ter_furn_flags_at( current_p );
+        if( ( !cur_flags[ter_furn_flag::TFLAG_GOES_UP] &&
               here.has_floor( p ) ) ||
-            ( here.has_flag( ter_furn_flag::TFLAG_DIFFICULT_Z, current_p ) &&
+            ( cur_flags[ter_furn_flag::TFLAG_DIFFICULT_Z] &&
               !can_climb() ) ) {
             // can't go through the roof
             return false;
         }
     } else if( p.z() < posz() && z_is_valid( posz() ) ) {
         const tripoint_bub_ms above = p + tripoint::above;
-        if( here.has_flag( ter_furn_flag::TFLAG_RAMP_DOWN, above ) ) {
+        if( here.ter_furn_flags_at( above )[ter_furn_flag::TFLAG_RAMP_DOWN] ) {
             return true;
         }
-        if( ( !here.has_flag( ter_furn_flag::TFLAG_GOES_DOWN, current_p ) &&
+        const enum_bitset<ter_furn_flag> cur_flags = here.ter_furn_flags_at( current_p );
+        if( ( !cur_flags[ter_furn_flag::TFLAG_GOES_DOWN] &&
               ( here.has_floor( above ) ||
                 ( !flies() && !here.has_floor_or_water( above ) ) ) ) ||
-            ( here.has_flag( ter_furn_flag::TFLAG_DIFFICULT_Z, current_p ) &&
+            ( cur_flags[ter_furn_flag::TFLAG_DIFFICULT_Z] &&
               !can_climb() ) ) {
             // can't go through the floor
             // Check floors for flying monsters movement
@@ -387,6 +392,21 @@ bool monster::can_move_to( const tripoint_bub_ms &p ) const
     return can_reach_to( p ) && will_move_to( p );
 }
 
+// True when the target is beyond every range at which sees() could succeed,
+// so callers can skip the full visibility trace. Flags/effects that make
+// sees() ignore the watcher's sight range bypass the check, mirroring sees().
+static bool beyond_sight_range( const monster &watcher, const Creature &target, int dist )
+{
+    if( watcher.has_flag( mon_flag_ALWAYS_SEES_YOU ) || watcher.has_flag( mon_flag_MIND_SEEING ) ||
+        watcher.has_effect( effect_monster_locked_on ) ||
+        target.has_flag( mon_flag_ALWAYS_VISIBLE ) ) {
+        return false;
+    }
+    const int bound = std::max( watcher.sight_range( 0 ),
+                                watcher.sight_range( default_daylight_level() ) );
+    return dist > bound;
+}
+
 float monster::rate_target( Creature &c, float best, bool smart ) const
 {
     const map &here = get_map();
@@ -399,6 +419,10 @@ float monster::rate_target( Creature &c, float best, bool smart ) const
 
     // Check a very common and cheap case first
     if( !smart && d >= best ) {
+        return FLT_MAX;
+    }
+
+    if( beyond_sight_range( *this, c, static_cast<int>( d ) ) ) {
         return FLT_MAX;
     }
 
@@ -640,6 +664,8 @@ void monster::plan( bool check_moving_vehicles )
     // If we can see the player, move toward them or flee.
     if( friendly == 0 &&
         seen_levels.test( player_character.posz() + OVERMAP_DEPTH ) &&
+        !beyond_sight_range( *this, player_character,
+                             rl_dist( pos_abs(), player_character.pos_abs() ) ) &&
         sees( here, player_character ) ) {
         mon_plan.dist =
             rate_target( player_character, mon_plan.dist, mon_plan.smart_planning );
@@ -670,7 +696,13 @@ void monster::plan( bool check_moving_vehicles )
         }
         anger_cub_threatened( mon_plan );
     } else if( friendly != 0 && !mon_plan.docile ) {
-        for( monster &tmp : g->all_monsters() ) {
+        // Direct tracker list: no snapshot copy on this per-step path. The loop
+        // only reads attitudes/rates targets, it cannot add or remove creatures.
+        for( const auto &tmp_ptr : get_creature_tracker().get_monsters_list() ) {
+            monster &tmp = *tmp_ptr;
+            if( tmp.is_dead() ) {
+                continue;
+            }
             if( tmp.friendly == 0 && tmp.attitude_to( *this ) == Attitude::HOSTILE &&
                 seen_levels.test( tmp.posz() + OVERMAP_DEPTH ) ) {
                 float rating = rate_target( tmp, mon_plan.dist, mon_plan.smart_planning );
@@ -691,7 +723,12 @@ void monster::plan( bool check_moving_vehicles )
     }
 
     int valid_targets = ( mon_plan.target == nullptr ) ? 0 : 1;
-    for( npc &who : g->all_npcs() ) {
+    // Direct tracker list, see friendly loop above; dead NPCs are skipped here.
+    for( const auto &who_ptr : get_creature_tracker().get_npcs_list() ) {
+        npc &who = *who_ptr;
+        if( who.is_dead() ) {
+            continue;
+        }
         mf_attitude faction_att = faction.obj().attitude( who.get_monster_faction() );
         if( faction_att == MFA_NEUTRAL || faction_att == MFA_FRIENDLY ) {
             continue;
@@ -1163,10 +1200,17 @@ void monster::move()
     }
     Character &player_character = get_player_character();
 
-    behavior::monster_oracle_t oracle( this );
-    behavior::tree goals;
-    goals.add( type->get_goals() );
-    std::string action = goals.tick( &oracle );
+    std::string action;
+    if( goals_cache_turn == calendar::turn ) {
+        action = goals_cache_action;
+    } else {
+        behavior::monster_oracle_t oracle( this );
+        behavior::tree goals;
+        goals.add( type->get_goals() );
+        action = goals.tick( &oracle );
+        goals_cache_turn = calendar::turn;
+        goals_cache_action = action;
+    }
     // MONAI-J09: a goal "eoc:ID" runs that EOC, with the monster as u and its attack target (if
     // any) as npc; "special:NAME" is the special attack NAME, as a bare NAME is
     if( action.rfind( "eoc:", 0 ) == 0 ) {
@@ -1311,11 +1355,12 @@ void monster::move()
     if( !is_wandering() ) {
         if( get_dest() == player_character.pos_abs() ) {
             current_attitude = attitude( &player_character );
-        } else {
-            for( const npc &guy : g->all_npcs() ) {
-                if( get_dest() == guy.pos_abs() ) {
-                    current_attitude = attitude( &guy );
-                }
+        } else if( const tripoint_bub_ms dest_bub = here.get_bub( get_dest() );
+                  here.inbounds( dest_bub ) ) {
+            // At most one creature can occupy the destination; look it up
+            // instead of scanning/copying the whole NPC list per move step.
+            if( const npc *guy = get_creature_tracker().creature_at<npc>( dest_bub ) ) {
+                current_attitude = attitude( guy );
             }
         }
     }

@@ -670,12 +670,20 @@ bool Creature::sees( const map &here, const Creature &critter ) const
 
     // Means to detect invisibility: TRUE_SEEING and TRUESIGHT see camouflaged and invisible
     // creatures as they see any other, so range, light and walls still apply (MONDT-B07)
-    const bool sees_through_hiding = ( has_flag( json_flag_TRUE_SEEING ) ||
-                                       has_flag( mon_flag_TRUESIGHT ) ) &&
-                                     ( critter.has_flag( mon_flag_CAMOUFLAGE ) ||
-                                       critter.has_effect_with_flag( json_flag_INVISIBLE ) ||
-                                       critter.has_flag( mon_flag_NIGHT_INVISIBILITY ) ||
-                                       critter.has_flag( mon_flag_PERMANENT_INVISIBILITY ) );
+    // The flag/effect queries on the critter are results of full scans when it is a
+    // character, so each is asked at most once per sees() call and reused below.
+    const bool watcher_true_sight = has_flag( json_flag_TRUE_SEEING ) ||
+                                    has_flag( mon_flag_TRUESIGHT );
+    bool critter_invisible_eff = false;
+    bool critter_camouflage = false;
+    bool sees_through_hiding = false;
+    if( watcher_true_sight ) {
+        critter_camouflage = critter.has_flag( mon_flag_CAMOUFLAGE );
+        critter_invisible_eff = critter.has_effect_with_flag( json_flag_INVISIBLE );
+        sees_through_hiding = critter_camouflage || critter_invisible_eff ||
+                              critter.has_flag( mon_flag_NIGHT_INVISIBILITY ) ||
+                              critter.has_flag( mon_flag_PERMANENT_INVISIBILITY );
+    }
 
     // Creature has stumbled into an invisible player and is now aware of them
     if( has_effect( effect_stumbled_into_invisible ) &&
@@ -684,7 +692,10 @@ bool Creature::sees( const map &here, const Creature &critter ) const
     }
 
     // Invisibility checked after stumbling and after invisibility detection methods
-    if( !sees_through_hiding && ( critter.has_effect_with_flag( json_flag_INVISIBLE ) ||
+    if( !watcher_true_sight ) {
+        critter_invisible_eff = critter.has_effect_with_flag( json_flag_INVISIBLE );
+    }
+    if( !sees_through_hiding && ( critter_invisible_eff ||
                                   critter.has_flag( mon_flag_PERMANENT_INVISIBILITY ) ) &&
         !critter.has_effect_with_flag( json_flag_SUPPRESS_INVISIBILITY ) ) {
         return false;
@@ -731,11 +742,17 @@ bool Creature::sees( const map &here, const Creature &critter ) const
         return false;
     }
 
+    // Reuse for the chain below: camouflage is already known when the true-sight
+    // query above answered it (then !sees_through_hiding implies it is false);
+    // the water-camouflage flag is asked once here instead of twice in the chain.
+    const bool critter_water_camouflage = critter.has_flag( mon_flag_WATER_CAMOUFLAGE );
     if( ( target_range > 2 && critter.digging() &&
           here.has_flag( ter_furn_flag::TFLAG_DIGGABLE, critter_pos ) ) ||
-        ( !sees_through_hiding && critter.has_flag( mon_flag_CAMOUFLAGE ) &&
+        ( !sees_through_hiding &&
+          ( watcher_true_sight ? critter_camouflage :
+            critter.has_flag( mon_flag_CAMOUFLAGE ) ) &&
           target_range > this->get_eff_per() ) ||
-        ( critter.has_flag( mon_flag_WATER_CAMOUFLAGE ) &&
+        ( critter_water_camouflage &&
           target_range > this->get_eff_per() &&
           ( critter.is_likely_underwater( here ) ||
             here.has_flag( ter_furn_flag::TFLAG_DEEP_WATER, critter_pos ) ||
@@ -744,7 +761,7 @@ bool Creature::sees( const map &here, const Creature &critter ) const
         ( !sees_through_hiding && critter.has_flag( mon_flag_NIGHT_INVISIBILITY ) &&
           here.light_at( critter_pos ) <= lit_level::LOW ) ||
         ( !is_likely_underwater( here ) && critter.is_likely_underwater( here ) &&
-          majority_rule( critter.has_flag( mon_flag_WATER_CAMOUFLAGE ),
+          majority_rule( critter_water_camouflage,
                          here.has_flag( ter_furn_flag::TFLAG_DEEP_WATER, critter_pos ),
                          posz() != critter.posz() ) ) ||
         ( here.has_flag_ter_or_furn( ter_furn_flag::TFLAG_HIDE_PLACE, critter_pos ) &&
@@ -824,17 +841,19 @@ bool Creature::sees( const map &here, const tripoint_bub_ms &t, bool is_avatar,
     }
 
     const tripoint_bub_ms pos = pos_bub( here );
-    const int range_cur = sight_range( here.ambient_light_at( t ) );
+    const float ambient = here.ambient_light_at( t );
+    const int range_cur = sight_range( ambient );
     const int range_day = sight_range( default_daylight_level() );
     const int range_night = sight_range( 0 );
     const int range_max = std::max( range_day, range_night );
     const int range_min = std::min( range_cur, range_max );
     const int wanted_range = rl_dist( pos, t );
+    const bool brighter_than_natural =
+        ambient > here.get_cache_ref( t.z() ).natural_light_level_cache;
     if( wanted_range <= range_min ||
-        ( wanted_range <= range_max &&
-          here.ambient_light_at( t ) > here.get_cache_ref( t.z() ).natural_light_level_cache ) ) {
+        ( wanted_range <= range_max && brighter_than_natural ) ) {
         int range = 0;
-        if( here.ambient_light_at( t ) > here.get_cache_ref( t.z() ).natural_light_level_cache ) {
+        if( brighter_than_natural ) {
             range = MAX_VIEW_DISTANCE;
         } else {
             range = range_min;

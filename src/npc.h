@@ -678,6 +678,9 @@ struct npc_short_term_cache {
     lru_cache<tripoint_abs_ms, int> searched_tiles;
     // diagnostics: number of move() decisions and need executor runs
     int decisions = 0;
+    // Last turn regen_ai_cache() ran; npc::move() may step several times per
+    // turn and reuses the assessment until the next turn (or a sound alert).
+    time_point last_regen_turn = calendar::before_time_starts;
     int executor_calls = 0;
     // returns the value of the distance between a friendly creature and the closest enemy to that
     // friendly creature.

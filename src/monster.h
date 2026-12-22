@@ -402,6 +402,10 @@ class monster : public Creature
         };
         mutable time_point attitude_cache_turn;
         mutable std::map<character_id, attitude_cache_entry> attitude_cache;
+        // Behavior-tree goal chosen for this monster this turn; move() runs
+        // per step, the tree only needs re-ticking once per turn.
+        mutable time_point goals_cache_turn = calendar::before_time_starts;
+        mutable std::string goals_cache_action;
         monster_attitude attitude_uncached( const Character *u ) const;
         monster_attitude attitude( const Character *u = nullptr ) const; // See the enum above
         Attitude attitude_to( const Creature &other ) const override;

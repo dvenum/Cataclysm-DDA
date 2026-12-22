@@ -1005,8 +1005,12 @@ void npc::assess_danger()
 
     // find our Character friends and enemies
     const bool clairvoyant = clairvoyance();
-    for( const npc &guy : g->all_npcs() ) {
-        if( &guy == this ) {
+    // Direct tracker lists: assess_danger runs per NPC decision and copying
+    // the whole NPC/monster lists (with dead/pending filtering) per call is
+    // pure overhead here; this loop only reads attitudes and positions.
+    for( const auto &guy_ptr : get_creature_tracker().get_npcs_list() ) {
+        const npc &guy = *guy_ptr;
+        if( &guy == this || guy.is_dead() ) {
             continue;
         }
         if( !clairvoyant && !here.has_potential_los( my_pos, guy.pos_bub() ) ) {
@@ -1033,13 +1037,40 @@ void npc::assess_danger()
         ai_cache.hostile_guys.emplace_back( g->shared_from( player_character ) );
     }
 
-    for( const monster &critter : g->all_monsters() ) {
+    const int sight_range = unimpaired_range();
+    const bool always_sees_you = has_flag( mon_flag_ALWAYS_SEES_YOU );
+    for( const auto &critter_ptr : get_creature_tracker().get_monsters_list() ) {
+        const monster &critter = *critter_ptr;
+        if( critter.is_dead() ) {
+            continue;
+        }
         const tripoint_bub_ms critter_pos = critter.pos_bub();
+        const int dist = rl_dist( my_pos, critter_pos );
 
+        // Beyond unimpaired sight range, only a friendly monster (added below,
+        // still LOS-gated) or an always-visible/always-seeing pair can matter;
+        // checking that first avoids the potential-LOS query for the many far
+        // monsters of a crowded area. The attitude is the monster's per-turn
+        // cached one, so this stays cheap. Within range the original order
+        // (potential LOS, then attitude) is kept.
+        Creature::Attitude att;
+        if( !clairvoyant && dist > sight_range && !always_sees_you &&
+            !critter.has_flag( mon_flag_ALWAYS_VISIBLE ) ) {
+            att = critter.attitude_to( *this );
+            if( att != Attitude::FRIENDLY ) {
+                continue;
+            }
+            if( !here.has_potential_los( my_pos, critter_pos ) ) {
+                continue;
+            }
+            ai_cache.friends.emplace_back( g->shared_from( critter ) );
+            friendly_count += 1;
+            continue;
+        }
         if( !clairvoyant && !here.has_potential_los( my_pos, critter_pos ) ) {
             continue;
         }
-        Creature::Attitude att = critter.attitude_to( *this );
+        att = critter.attitude_to( *this );
         if( att == Attitude::FRIENDLY ) {
             ai_cache.friends.emplace_back( g->shared_from( critter ) );
             friendly_count += 1;
@@ -1055,8 +1086,7 @@ void npc::assess_danger()
         }
 
         ai_cache.hostile_guys.emplace_back( g->shared_from( critter ) );
-        // warn and consider the odds for distant enemies
-        int dist = rl_dist( my_pos, critter.pos_bub() );
+        // warn and consider the odds for distant enemies (`dist` computed above)
         float critter_threat = evaluate_monster( critter, dist );
 
         // ignore targets behind glass even if we can see them
@@ -1566,6 +1596,7 @@ void npc::regen_ai_cache()
             }
         }
     }
+    ai_cache.last_regen_turn = calendar::turn;
 }
 
 static bool is_meal( const activity_id &id )
@@ -1653,7 +1684,11 @@ void npc::move()
     }
     // sleep effects decide what the session says, before anything reads it
     reconcile_sleep_session();
-    regen_ai_cache();
+    // move() can step several times in one turn; the AI assessment only
+    // needs rebuilding once per turn unless a sound alert arrived since.
+    if( ai_cache.last_regen_turn != calendar::turn || !ai_cache.sound_alerts.empty() ) {
+        regen_ai_cache();
+    }
     // a walk (u_walk_to, "Move there!") that arrived or ran out of time ends here, its EOCs
     // run before the NPC decides anything
     errand::review_walk( *this );

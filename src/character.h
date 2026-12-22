@@ -3008,6 +3008,11 @@ class Character : public Creature, public visitable
         /** Same as above, but also grab the variant ids (or empty string if none) */
         std::vector<trait_and_var> get_mutations_variants( bool include_hidden = true,
                 bool ignore_enchantment = false ) const;
+        /** Functioning mutations whose branches can influence a monster's attitude
+         * (anger/monster relations, ignored_by), as branch pointers. Cached per turn
+         * and mutation version: monster attitude checks ask this for every monster
+         * evaluated against this character, and mutations change rarely. */
+        const std::vector<const mutation_branch *> &get_attitude_relevant_mutations() const;
         const std::bitset<NUM_VISION_MODES> &get_vision_modes() const {
             return vision_mode_cache;
         }
@@ -4484,6 +4489,10 @@ class Character : public Creature, public visitable
          * Cache containing my_mutations and enchantment mutations.
          */
         std::unordered_map<trait_id, trait_data> cached_mutations;
+        // Backing store for get_attitude_relevant_mutations().
+        mutable std::vector<const mutation_branch *> att_mut_cache;
+        mutable time_point att_mut_cache_turn = calendar::before_time_starts;
+        mutable int att_mut_cache_version = -1;
         /**
          * Cache newly mutated mutations in my_mutations.
          */

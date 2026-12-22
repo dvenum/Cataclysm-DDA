@@ -1228,6 +1228,10 @@ class map
         bool has_flag( ter_furn_flag flag, const point_bub_ms &p ) const {
             return has_flag( flag, tripoint_bub_ms( p, abs_sub.z() ) );
         }
+        // Combined terrain+furniture bitflags of a tile in one submap lookup, for
+        // callers testing several flags of the same tile. Empty when out of bounds,
+        // matching has_flag() there.
+        enum_bitset<ter_furn_flag> ter_furn_flags_at( const tripoint_bub_ms &p ) const;
         // Checks terrain
         bool has_flag_ter( ter_furn_flag flag, const tripoint_bub_ms &p ) const;
         bool has_flag_ter( ter_furn_flag flag, const point_bub_ms &p ) const {

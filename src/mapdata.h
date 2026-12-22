@@ -680,6 +680,10 @@ struct map_data_common_t {
             return bitflags[flag];
         }
 
+        const enum_bitset<ter_furn_flag> &get_bitflags() const {
+            return bitflags;
+        }
+
         void set_flag( const std::string &flag );
         void set_flag( ter_furn_flag flag );
         void unset_flag( const std::string &flag );

@@ -2256,7 +2256,9 @@ std::vector<trait_id> Character::get_functioning_mutations( bool include_hidden,
 {
     std::vector<trait_id> result;
     const auto &test = ignore_enchantments ? my_mutations : cached_mutations;
-    result.reserve( test.size() );
+    if( filter == nullptr ) {
+        result.reserve( test.size() );
+    }
     for( const std::pair<const trait_id, trait_data> &t : test ) {
         if( t.second.corrupted == 0 ) {
             const mutation_branch &mut = t.first.obj();
@@ -2268,6 +2270,28 @@ std::vector<trait_id> Character::get_functioning_mutations( bool include_hidden,
         }
     }
     return result;
+}
+
+const std::vector<const mutation_branch *> &Character::get_attitude_relevant_mutations() const
+{
+    const int version = mutation_version_counter.load( std::memory_order_relaxed );
+    if( att_mut_cache_turn != calendar::turn || att_mut_cache_version != version ) {
+        att_mut_cache.clear();
+        // Same set get_functioning_mutations( true, false, filter ) would return,
+        // as branches: functioning mutations that can influence monster attitude.
+        for( const std::pair<const trait_id, trait_data> &t : cached_mutations ) {
+            if( t.second.corrupted == 0 ) {
+                const mutation_branch &mut = t.first.obj();
+                if( !mut.anger_relations.empty() || !mut.monster_relations.empty() ||
+                    !mut.ignored_by.empty() ) {
+                    att_mut_cache.push_back( &mut );
+                }
+            }
+        }
+        att_mut_cache_turn = calendar::turn;
+        att_mut_cache_version = version;
+    }
+    return att_mut_cache;
 }
 
 std::vector<trait_and_var> Character::get_mutations_variants( bool include_hidden,
@@ -2304,6 +2328,9 @@ void Character::clear_mutations()
         mutation_loss_effect( trait );
     }
     old_mutation_cache->clear();
+    att_mut_cache.clear();
+    att_mut_cache_turn = calendar::before_time_starts;
+    att_mut_cache_version = -1;
     recalc_sight_limits();
     calc_encumbrance();
 }

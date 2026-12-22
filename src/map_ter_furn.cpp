@@ -635,6 +635,15 @@ bool map::has_flag( const ter_furn_flag flag, const tripoint_bub_ms &p ) const
     return has_flag_ter_or_furn( flag, p ); // Does bound checking
 }
 
+enum_bitset<ter_furn_flag> map::ter_furn_flags_at( const tripoint_bub_ms &p ) const
+{
+    if( !inbounds( p ) ) {
+        return enum_bitset<ter_furn_flag>();
+    }
+    const const_maptile tile = maptile_at( p );
+    return tile.get_ter_t().get_bitflags() | tile.get_furn_t().get_bitflags();
+}
+
 bool map::has_flag_ter( const ter_furn_flag flag, const tripoint_bub_ms &p ) const
 {
     return ter( p ).obj().has_flag( flag );

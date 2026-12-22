@@ -1939,13 +1939,13 @@ static bool relation_applies_to( const monster_relation &rel, const monster &mon
 // first relation with an "attitude" that applies decides the attitude; else the others that
 // apply change the monster's anger and morale, each seeing the anger the ones before it left.
 static std::optional<monster_attitude> apply_monster_relations(
-    const std::vector<trait_id> &mutations, const monster &mon, int &eff_anger, int &eff_morale )
+    const std::vector<const mutation_branch *> &mutations, const monster &mon, int &eff_anger,
+    int &eff_morale )
 {
     std::vector<const mutation_branch *> with_relations;
-    for( const trait_id &mut : mutations ) {
-        const mutation_branch &branch = *mut;
-        if( !branch.monster_relations.empty() ) {
-            with_relations.push_back( &branch );
+    for( const mutation_branch *branch : mutations ) {
+        if( !branch->monster_relations.empty() ) {
+            with_relations.push_back( branch );
         }
     }
     if( with_relations.empty() ) {
@@ -2027,11 +2027,14 @@ monster_attitude monster::attitude_uncached( const Character *u ) const
     // MONAI-J06: only a relation that can anger the monster lets it see a character it would
     // otherwise ignore; a calming one (a negative anger) no longer does
     bool target_has_anger_relation = false;
-    std::vector<trait_id> u_mutations;
+    // Only branches that can influence attitude (anger/monster relations,
+    // ignored_by) are relevant below; the character caches that filtered list
+    // per turn/version instead of rescanning its mutations per monster.
+    const std::vector<const mutation_branch *> *u_mutations = nullptr;
     if( u != nullptr ) {
-        u_mutations = u->get_functioning_mutations();
-        for( const trait_id &mut : u_mutations ) {
-            const mutation_branch &branch = *mut;
+        u_mutations = &u->get_attitude_relevant_mutations();
+        for( const mutation_branch *branch_ptr : *u_mutations ) {
+            const mutation_branch &branch = *branch_ptr;
             for( const std::pair<const species_id, int> &elem : branch.anger_relations ) {
                 if( elem.second > 0 && type->in_species( elem.first ) ) {
                     target_has_anger_relation = true;
@@ -2066,8 +2069,8 @@ monster_attitude monster::attitude_uncached( const Character *u ) const
 
         // MONAI-J06: the mutations' "monster_relations" (the bee, mycus, pheromone, flower and
         // terrifying rules are there now)
-        if( const std::optional<monster_attitude> set = apply_monster_relations( u_mutations, *this,
-                effective_anger, effective_morale ) ) {
+        if( const std::optional<monster_attitude> set = apply_monster_relations( *u_mutations,
+                *this, effective_anger, effective_morale ) ) {
             return *set;
         }
 
@@ -2101,8 +2104,8 @@ monster_attitude monster::attitude_uncached( const Character *u ) const
             }
         }
 
-        for( const trait_id &mut : u_mutations ) {
-            const mutation_branch &branch = *mut;
+        for( const mutation_branch *branch_ptr : *u_mutations ) {
+            const mutation_branch &branch = *branch_ptr;
             if( branch.ignored_by.empty() && branch.anger_relations.empty() ) {
                 continue;
             }
@@ -2148,18 +2151,20 @@ monster_attitude monster::attitude_uncached( const Character *u ) const
 
 monster_attitude monster::attitude( const Character *u ) const
 {
-    if( u == nullptr ) {
-        return attitude_uncached( nullptr );
-    }
     if( attitude_cache_turn != calendar::turn ) {
         attitude_cache.clear();
         attitude_cache_turn = calendar::turn;
     }
     const int mutation_version = mutation_version_counter.load( std::memory_order_relaxed );
-    const int u_attitude = u->is_npc() ? static_cast<int>( u->get_attitude() ) : -1;
-    const bool u_hallucination = u->is_hallucination();
-    const auto *const u_faction = u->get_faction();
-    const auto it = attitude_cache.find( u->getID() );
+    // A null character (the monster's own mood, used per move step) goes
+    // through the same per-turn cache under an invalid id; its result only
+    // depends on fields already in the validation key below.
+    const character_id cache_id = u != nullptr ? u->getID() : character_id();
+    const int u_attitude =
+        ( u != nullptr && u->is_npc() ) ? static_cast<int>( u->get_attitude() ) : -1;
+    const bool u_hallucination = u != nullptr && u->is_hallucination();
+    const class faction *const u_faction = u != nullptr ? u->get_faction() : nullptr;
+    const auto it = attitude_cache.find( cache_id );
 
     if( it != attitude_cache.end() && it->second.anger == anger &&
         it->second.morale == morale && it->second.hp == get_hp() &&
@@ -2176,7 +2181,7 @@ monster_attitude monster::attitude( const Character *u ) const
         return it->second.att;
     }
     const monster_attitude res = attitude_uncached( u );
-    attitude_cache[u->getID()] = { res, anger, morale, get_hp(), mutation_version,
+    attitude_cache[cache_id] = { res, anger, morale, get_hp(), mutation_version,
                                   friendly, aggro_character, hallucination,
                                   static_cast<bool>( effect_cache[FLEEING] ),
                                   has_effect( effect_docile ), faction,

@@ -158,8 +158,10 @@ bool map::has_floor( const tripoint_bub_ms &p ) const
     if( !inbounds( p ) ) {
         return true;
     }
-    return !has_flag( ter_furn_flag::TFLAG_NO_FLOOR, p ) &&
-           !has_flag( ter_furn_flag::TFLAG_NO_FLOOR_WATER, p );
+    // Both floor flags of terrain and furniture in one tile lookup
+    const enum_bitset<ter_furn_flag> tile_flags = ter_furn_flags_at( p );
+    return !tile_flags[ter_furn_flag::TFLAG_NO_FLOOR] &&
+           !tile_flags[ter_furn_flag::TFLAG_NO_FLOOR_WATER];
 }
 
 bool map::has_floor_or_water( const tripoint_bub_ms &p ) const

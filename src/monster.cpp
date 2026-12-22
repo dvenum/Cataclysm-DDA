@@ -2192,10 +2192,12 @@ monster_attitude monster::attitude( const Character *u ) const
         return it->second.att;
     }
     const monster_attitude res = attitude_uncached( u );
+    // has_effect is an effects-map lookup; ask it once and reuse for the entry
+    const bool docile = has_effect( effect_docile );
     attitude_cache[cache_id] = { res, anger, morale, get_hp(), mutation_version,
                                   friendly, aggro_character, hallucination,
                                   static_cast<bool>( effect_cache[FLEEING] ),
-                                  has_effect( effect_docile ), faction,
+                                  docile, faction,
                                   u_attitude, u_hallucination, u_faction
                                 };
     return res;

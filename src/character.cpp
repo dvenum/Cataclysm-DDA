@@ -7828,25 +7828,30 @@ bool Character::sees( const map &here, const tripoint_bub_ms &t, bool is_avatar,
                       int range_mod ) const
 {
     const int wanted_range = rl_dist( pos_bub( here ), t );
-    bool can_see = this->is_avatar() ? here.pl_sees( t, std::min( sight_max, wanted_range ) ) :
-                   Creature::sees( here, t, is_avatar, range_mod );
-    // Clairvoyance is now pretty cheap, so we can check it early
+    // Clairvoyance is a cheap cache lookup and can answer "yes" before the
+    // full visibility trace runs
     if( wanted_range < MAX_CLAIRVOYANCE && wanted_range < clairvoyance() ) {
         return true;
     }
 
-    return can_see;
+    return this->is_avatar() ? here.pl_sees( t, std::min( sight_max, wanted_range ) ) :
+           Creature::sees( here, t, is_avatar, range_mod );
 }
 
 bool Character::sees( const map &here, const Creature &critter ) const
 {
     // This handles only the player/npc specific stuff (monsters don't have traits or bionics).
-    const int dist = rl_dist( pos_abs(), critter.pos_abs() );
     if( std::abs( posz() - critter.posz() ) > fov_3d_z_range ) {
         return false;
     }
-    if( dist < MAX_CLAIRVOYANCE && dist < clairvoyance() ) {
-        return true;
+    // Clairvoyance is a cheap cache lookup; only pay for the distance when it
+    // could actually matter
+    const int clair = clairvoyance();
+    if( clair > 0 ) {
+        const int dist = rl_dist( pos_abs(), critter.pos_abs() );
+        if( dist < MAX_CLAIRVOYANCE && dist < clair ) {
+            return true;
+        }
     }
     // Only players can spot creatures through clairvoyance fields
     if( is_avatar() && field_fd_clairvoyant.is_valid() &&
@@ -8060,25 +8065,26 @@ int Character::count_bionic_with_flag( const json_character_flag &flag ) const
 
 bool Character::has_bodypart_with_flag( const json_character_flag &flag ) const
 {
+    // Limb-disabling effects are rare: query them once, lazily, instead of
+    // materializing each bodypart's effect list per limb
+    bool limb_disable_checked = false;
+    bool any_limb_disable_effect = false;
     for( const std::pair<const bodypart_str_id, bodypart> &elem : get_body() ) {
         if( elem.first->has_flag( flag ) ) {
             return true;
         }
         if( elem.second.has_conditional_flag( *this, flag ) ) {
-            // Checking for disabling effects is a bit convoluted
-            bool disabled = false;
-            if( has_effect_with_flag( flag_EFFECT_LIMB_DISABLE_CONDITIONAL_FLAGS ) ) {
-                for( const effect &eff : get_effects_from_bp( elem.first ) ) {
-                    if( eff.has_flag( flag_EFFECT_LIMB_DISABLE_CONDITIONAL_FLAGS ) ) {
-                        disabled = true;
-                        break;
-
-                    }
-                }
+            if( !limb_disable_checked ) {
+                any_limb_disable_effect =
+                    has_effect_with_flag( flag_EFFECT_LIMB_DISABLE_CONDITIONAL_FLAGS );
+                limb_disable_checked = true;
             }
-            if( !disabled ) {
+            // "some effect on this bodypart has the disable flag" in one query,
+            // without building a temporary vector of the bodypart's effects
+            if( !any_limb_disable_effect ||
+                !has_effect_with_flag( flag_EFFECT_LIMB_DISABLE_CONDITIONAL_FLAGS,
+                                       elem.first ) ) {
                 return true;
-
             }
         }
     }
@@ -8088,21 +8094,20 @@ bool Character::has_bodypart_with_flag( const json_character_flag &flag ) const
 int Character::count_bodypart_with_flag( const json_character_flag &flag ) const
 {
     int ret = 0;
+    bool limb_disable_checked = false;
+    bool any_limb_disable_effect = false;
     for( const bodypart_id &bp : get_all_body_parts() ) {
         if( bp->has_flag( flag ) ) {
             ret++;
         }
         if( get_part( bp )->has_conditional_flag( *this, flag ) ) {
-            bool disabled = false;
-            if( has_effect_with_flag( flag_EFFECT_LIMB_DISABLE_CONDITIONAL_FLAGS ) ) {
-                for( const effect &eff : get_effects_from_bp( bp ) ) {
-                    if( eff.has_flag( flag_EFFECT_LIMB_DISABLE_CONDITIONAL_FLAGS ) ) {
-                        disabled = true;
-                        break;
-                    }
-                }
+            if( !limb_disable_checked ) {
+                any_limb_disable_effect =
+                    has_effect_with_flag( flag_EFFECT_LIMB_DISABLE_CONDITIONAL_FLAGS );
+                limb_disable_checked = true;
             }
-            if( !disabled ) {
+            if( !any_limb_disable_effect ||
+                !has_effect_with_flag( flag_EFFECT_LIMB_DISABLE_CONDITIONAL_FLAGS, bp ) ) {
                 ret++;
             }
         }

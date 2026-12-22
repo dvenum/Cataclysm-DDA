@@ -303,8 +303,11 @@ class monster : public Creature
         // How good of a target is given creature (checks for visibility).
         // bound_cache, when given, is filled on first use and reused for the
         // remaining candidates of the same plan() pass.
+        // known_visible: the caller already established sees( here, c ) in this
+        // state, letting rate_target skip its own full visibility trace.
         float rate_target( Creature &c, float best, bool smart = false,
-                           sight_range_bound *bound_cache = nullptr ) const;
+                           sight_range_bound *bound_cache = nullptr,
+                           bool known_visible = false ) const;
         // is it mating season?
         bool mating_angry() const;
         void plan( bool check_moving_vehicles = true );

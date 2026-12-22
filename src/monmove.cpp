@@ -166,7 +166,11 @@ static bool z_is_valid( int z )
 
 bool monster::will_move_to( map *here, const tripoint_bub_ms &p ) const
 {
-    std::vector<field_type_id> impassable_field_ids;
+    // Any field with negative move cost that this monster is not immune to makes
+    // the tile impassable unless it can be climbed/burrowed (checked below).
+    // Determined per field inline instead of collecting ids for a later
+    // is_immune_fields() pass over a temporary vector.
+    bool impassable_field = false;
     for( const std::pair<const int_id<field_type>, field_entry> &pair :
         here->field_at( p ) ) {
         const field_type_id &fid = pair.first;
@@ -176,8 +180,10 @@ bool monster::will_move_to( map *here, const tripoint_bub_ms &p ) const
             return false;
         }
 
-        if( ft.get_intensity_level( pair.second.get_field_intensity() - 1 ).move_cost < 0 ) {
-            impassable_field_ids.emplace_back( fid );
+        if( !impassable_field &&
+            ft.get_intensity_level( pair.second.get_field_intensity() - 1 ).move_cost < 0 &&
+            !is_immune_field( fid ) ) {
+            impassable_field = true;
         }
     }
 
@@ -191,8 +197,7 @@ bool monster::will_move_to( map *here, const tripoint_bub_ms &p ) const
     const bool climbable = tile_flags[ter_furn_flag::TFLAG_CLIMBABLE];
     if( !here->passable_skip_fields( p ) ||
         climbable ||
-        ( !impassable_field_ids.empty() &&
-          !is_immune_fields( impassable_field_ids ) ) ) {
+        impassable_field ) {
         if( digging() ) {
             if( !tile_flags[ter_furn_flag::TFLAG_BURROWABLE] ) {
                 return false;
@@ -440,7 +445,8 @@ static const monster::sight_range_bound &ensure_sight_bound( monster::sight_rang
 }
 
 float monster::rate_target( Creature &c, float best, bool smart,
-                            sight_range_bound *bound_cache ) const
+                            sight_range_bound *bound_cache,
+                            bool known_visible ) const
 {
     const map &here = get_map();
 
@@ -462,7 +468,9 @@ float monster::rate_target( Creature &c, float best, bool smart,
         return FLT_MAX;
     }
 
-    if( !sees( here, c ) ) {
+    // The caller of this plan pass may have already run the full visibility
+    // trace for this target; skip the repeat then.
+    if( !known_visible && !sees( here, c ) ) {
         return FLT_MAX;
     }
 
@@ -707,7 +715,9 @@ void monster::plan( bool check_moving_vehicles )
                              rl_dist( pos_abs(), player_character.pos_abs() ) ) &&
         sees( here, player_character ) ) {
         mon_plan.dist =
-            rate_target( player_character, mon_plan.dist, mon_plan.smart_planning, &bound_cache );
+            rate_target( player_character, mon_plan.dist, mon_plan.smart_planning, &bound_cache,
+                         // the sees() above already covered this target
+                         true );
         mon_plan.fleeing = mon_plan.fleeing || is_fleeing( player_character );
         mon_plan.target = &player_character;
         if( !mon_plan.fleeing && anger <= mon_plan.hostile_seen_cap ) {
@@ -742,8 +752,8 @@ void monster::plan( bool check_moving_vehicles )
             if( tmp.is_dead() || execution_fatal::pending( tmp ) ) {
                 continue;
             }
-            if( tmp.friendly == 0 && tmp.attitude_to( *this ) == Attitude::HOSTILE &&
-                seen_levels.test( tmp.posz() + OVERMAP_DEPTH ) ) {
+            if( tmp.friendly == 0 && seen_levels.test( tmp.posz() + OVERMAP_DEPTH ) &&
+                tmp.attitude_to( *this ) == Attitude::HOSTILE ) {
                 float rating = rate_target( tmp, mon_plan.dist, mon_plan.smart_planning,
                                             &bound_cache );
                 if( rating < mon_plan.dist ) {
@@ -769,11 +779,12 @@ void monster::plan( bool check_moving_vehicles )
         if( who.is_dead() || execution_fatal::pending( who ) ) {
             continue;
         }
-        mf_attitude faction_att = faction.obj().attitude( who.get_monster_faction() );
-        if( faction_att == MFA_NEUTRAL || faction_att == MFA_FRIENDLY ) {
+        // The z-level check is cheaper than the faction attitude lookup, run it first
+        if( !seen_levels.test( who.posz() + OVERMAP_DEPTH ) ) {
             continue;
         }
-        if( !seen_levels.test( who.posz() + OVERMAP_DEPTH ) ) {
+        mf_attitude faction_att = faction.obj().attitude( who.get_monster_faction() );
+        if( faction_att == MFA_NEUTRAL || faction_att == MFA_FRIENDLY ) {
             continue;
         }
 

@@ -520,6 +520,18 @@ constexpr std::array<direction, 8> npc_threat_dir = {
     direction::SOUTHEAST, direction::SOUTH, direction::SOUTHWEST, direction::WEST
 };
 
+// Index into npc_threat_dir for a compass direction; -1 for any other direction
+// (center or vertical), which the threat map does not track.
+inline int threat_dir_index( direction dir )
+{
+    for( size_t i = 0; i < npc_threat_dir.size(); i++ ) {
+        if( npc_threat_dir[i] == dir ) {
+            return static_cast<int>( i );
+        }
+    }
+    return -1;
+}
+
 struct healing_options {
     bool bandage = false;
     bool disinfect = false;
@@ -570,7 +582,10 @@ struct npc_short_term_cache {
     std::vector<weak_ptr_fast<Creature>> hostile_guys;
     std::vector<weak_ptr_fast<Creature>> friends;
     std::vector<sphere> dangerous_explosives;
-    std::map<direction, float> threat_map;
+    // threat per compass direction (indexed like npc_threat_dir). A plain array:
+    // assess_danger() rebuilds it every turn and vertical/center directions are
+    // not tracked, so node-allocating std::map operations bought nothing.
+    std::array<float, npc_threat_dir.size()> threat_map = {};
     // BT goal commitment: persists across turns until completed or
     // overridden by a higher-priority goal. Empty = no commitment.
     npc_intention intention;
@@ -1635,8 +1650,8 @@ class npc : public Character
         }
         // threat per direction, as assess_danger() last left it
         float get_ai_threat( direction dir ) const {
-            const auto found = ai_cache.threat_map.find( dir );
-            return found == ai_cache.threat_map.end() ? 0.0f : found->second;
+            const int idx = threat_dir_index( dir );
+            return idx < 0 ? 0.0f : ai_cache.threat_map[idx];
         }
         bool has_ai_sound_alerts() const {
             return !ai_cache.sound_alerts.empty();

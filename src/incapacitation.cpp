@@ -47,8 +47,9 @@ bool flagged( const Creature &who, const flag_id &flag )
 
 bool incapacitation::unconscious( const Creature &who )
 {
-    return who.has_effect( effect_knocked_out ) &&
-           who.get_effect( effect_knocked_out ).get_duration() > 0_turns;
+    // get_effect_dur is a single effects lookup: 0 turns when the effect is
+    // absent, which is exactly the old has_effect() && duration > 0 pair
+    return who.get_effect_dur( effect_knocked_out ) > 0_turns;
 }
 
 bool incapacitation::supported_physiology( const Creature &who )

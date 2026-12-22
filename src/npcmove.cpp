@@ -547,12 +547,11 @@ tripoint_bub_ms npc::good_escape_direction( bool include_pos )
     float best_rating = include_pos ? rate_pt( pos_bub(), 0.0f ) : FLT_MAX;
     candidates.emplace_back( pos_bub() );
 
-    std::map<direction, float> adj_map;
     int num_points_searched = 1;
-    for( direction pt_dir : npc_threat_dir ) {
+    for( size_t dir_idx = 0; dir_idx < npc_threat_dir.size(); dir_idx++ ) {
+        const direction pt_dir = npc_threat_dir[dir_idx];
         const tripoint_bub_ms pt = pos_bub() + displace_XY( pt_dir );
-        float cur_rating = rate_pt( pt, ai_cache.threat_map[ pt_dir ] );
-        adj_map[pt_dir] = cur_rating;
+        float cur_rating = rate_pt( pt, ai_cache.threat_map[dir_idx] );
         if( cur_rating == best_rating ) {
             add_msg_debug( debugmode::DF_NPC_MOVEAI,
                            "<color_light_gray>%s thinks </color><color_light_blue>%s</color><color_light_gray> is the best retreat spot they've seen so far</color><color_light_blue> rated %1.2f</color><color_light_gray>after checking %i candidates</color>",
@@ -890,14 +889,16 @@ std::optional<int> npc_short_term_cache::closest_enemy_to_friendly_distance() co
 {
     int distance = INT_MAX;
     for( const weak_ptr_fast<Creature> &buddy : friends ) {
-        if( buddy.expired() ) {
+        // one lock per creature instead of expired()+lock() per pair
+        const shared_ptr_fast<Creature> buddy_ptr = buddy.lock();
+        if( !buddy_ptr ) {
             continue;
         }
         for( const weak_ptr_fast<Creature> &enemy : hostile_guys ) {
-            if( enemy.expired() ) {
-                continue;
+            if( const shared_ptr_fast<Creature> enemy_ptr = enemy.lock() ) {
+                distance = std::min( distance,
+                                     rl_dist( buddy_ptr->pos_bub(), enemy_ptr->pos_bub() ) );
             }
-            distance = std::min( distance, rl_dist( buddy.lock()->pos_bub(), enemy.lock()->pos_bub() ) );
         }
     }
     if( distance == INT_MAX ) {
@@ -915,7 +916,8 @@ void npc::assess_danger()
     int hostile_count = 0; // for tallying nearby threatening enemies
     int friendly_count = 1; // count yourself as a friendly
     int def_radius = desired_follow_radius();
-    bool npc_ranged = get_wielded_item() && get_wielded_item()->is_gun();
+    item_location wielded = get_wielded_item();
+    bool npc_ranged = wielded && wielded->is_gun();
 
     if( !confident_range_cache ) {
         invalidate_range_cache();
@@ -980,10 +982,10 @@ void npc::assess_danger()
 
         return true;
     };
-    std::map<direction, float> cur_threat_map;
+    std::array<float, npc_threat_dir.size()> cur_threat_map;
     // start with a decayed version of last turn's map
-    for( direction threat_dir : npc_threat_dir ) {
-        cur_threat_map[ threat_dir ] = 0.25f * ai_cache.threat_map[ threat_dir ];
+    for( size_t i = 0; i < npc_threat_dir.size(); i++ ) {
+        cur_threat_map[i] = 0.25f * ai_cache.threat_map[i];
     }
     // cache string_id -> int_id conversion before hot loop
     const field_type_id fd_fire = ::fd_fire;
@@ -995,7 +997,9 @@ void npc::assess_danger()
             continue;
         }
         int dist = rl_dist( my_pos, pt );
-        cur_threat_map[direction_from( my_pos, pt )] += 2.0f * ( NPC_MONSTER_DANGER_MAX - dist );
+        if( const int dir_idx = threat_dir_index( direction_from( my_pos, pt ) ); dir_idx >= 0 ) {
+            cur_threat_map[dir_idx] += 2.0f * ( NPC_MONSTER_DANGER_MAX - dist );
+        }
         if( dist < 3 && !has_effect( effect_npc_fire_bad ) ) {
             warn_about( "fire_bad", 1_minutes );
             add_effect( effect_npc_fire_bad, 5_turns );
@@ -1032,7 +1036,8 @@ void npc::assess_danger()
     }
     if( is_friendly( player_character ) && sees_player ) {
         ai_cache.friends.emplace_back( g->shared_from( player_character ) );
-    } else if( sees_player && guaranteed_hostile() && sees( here, player_character ) ) {
+    } else if( sees_player && guaranteed_hostile() ) {
+        // sees_player is the same sees( here, player_character ) answer computed above
         // Includes faction hostility, not just the attitude enum.
         ai_cache.hostile_guys.emplace_back( g->shared_from( player_character ) );
     }
@@ -1161,8 +1166,8 @@ void npc::assess_danger()
             // so this skips the bad weak_ptrs, but this doesn't functionally change the AI Priority
             // because the horse the NPC is riding is still in the ai_cache.friends vector,
             // so either one would count as a friendly for this purpose.
-            if( guy.lock() ) {
-                is_too_close |= too_close( critter_pos, guy.lock()->pos_bub(), def_radius );
+            if( const shared_ptr_fast<Creature> ally = guy.lock() ) {
+                is_too_close |= too_close( critter_pos, ally->pos_bub(), def_radius );
             }
         }
         // ignore distant monsters that our rules prevent us from attacking
@@ -1173,7 +1178,12 @@ void npc::assess_danger()
         // us or an ally
         float priority = std::max( critter_threat - 2.0f * ( scaled_distance - 1.0f ),
                                    is_too_close ? critter_threat : 0.0f );
-        cur_threat_map[direction_from( my_pos, critter_pos )] += priority;
+        // vertical directions (creature above/below) are not tracked by the
+        // threat map; with the keyed container they were stored but never read
+        if( const int dir_idx = threat_dir_index( direction_from( my_pos, critter_pos ) );
+            dir_idx >= 0 ) {
+            cur_threat_map[dir_idx] += priority;
+        }
         if( priority > highest_priority ) {
             highest_priority = priority;
             ai_cache.target = g->shared_from( critter );
@@ -1183,12 +1193,11 @@ void npc::assess_danger()
 
     // update the threat cache
     const auto commit_threat_map = [this, &cur_threat_map]() {
-        for( size_t i = 0; i < 8; i++ ) {
-            direction threat_dir = npc_threat_dir[i];
-            direction dir_right = npc_threat_dir[( i + 1 ) % 8];
-            direction dir_left = npc_threat_dir[( i + 7 ) % 8 ];
-            ai_cache.threat_map[threat_dir] = cur_threat_map[threat_dir] + 0.1f *
-                                              ( cur_threat_map[dir_right] + cur_threat_map[dir_left] );
+        for( size_t i = 0; i < npc_threat_dir.size(); i++ ) {
+            ai_cache.threat_map[i] = cur_threat_map[i] + 0.1f *
+                                     ( cur_threat_map[( i + 1 ) % npc_threat_dir.size()] +
+                                       cur_threat_map[( i + npc_threat_dir.size() - 1 ) %
+                                               npc_threat_dir.size()] );
         }
     };
 
@@ -1251,7 +1260,11 @@ void npc::assess_danger()
             float priority = std::max( foe_threat - 2.0f * ( scaled_distance - 1 ),
                                        is_too_close ? std::max( foe_threat, NPC_DANGER_VERY_LOW ) :
                                        0.0f );
-            cur_threat_map[direction_from( my_pos, foe_pos )] += priority;
+            // vertical directions are not tracked (see the monster loop above)
+            if( const int dir_idx = threat_dir_index( direction_from( my_pos, foe_pos ) );
+                dir_idx >= 0 ) {
+                cur_threat_map[dir_idx] += priority;
+            }
             if( priority > highest_priority ) {
                 warn_about( warning, 1_minutes );
                 highest_priority = priority;
@@ -1388,7 +1401,8 @@ void npc::act_on_danger_assessment()
 {
     const map &here = get_map();
 
-    bool npc_ranged = get_wielded_item() && get_wielded_item()->is_gun();
+    item_location wielded = get_wielded_item();
+    bool npc_ranged = wielded && wielded->is_gun();
     bool failed_reposition = false;
     Character &player_character = get_player_character();
     if( has_effect( effect_npc_run_away ) ) {
@@ -1549,7 +1563,8 @@ void npc::regen_ai_cache()
     ai_cache.can_heal.clear_all();
     ai_cache.danger = 0.0f;
     ai_cache.total_danger = 0.0f;
-    item &weapon = get_wielded_item() ? *get_wielded_item() : null_item_reference();
+    item_location wielded = get_wielded_item();
+    item &weapon = wielded ? *wielded : null_item_reference();
     ai_cache.my_weapon_value = evaluate_weapon( weapon );
     ai_cache.dangerous_explosives = find_dangerous_explosives();
     mem_combat.formation_distance = -1;

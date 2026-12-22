@@ -4071,8 +4071,9 @@ void game::mon_info_update( )
     npc *hostile_npc = nullptr;
 
     for( Creature *c : u.get_visible_creatures( MAPSIZE_X ) ) {
-        monster *m = dynamic_cast<monster *>( c );
-        npc *p = dynamic_cast<npc *>( c );
+        // virtual accessors instead of two dynamic_casts per creature per turn
+        monster *m = c->as_monster();
+        npc *p = c->as_npc();
         const tripoint_bub_ms c_pos = c->pos_bub( here );
 
         const direction dir_to_mon = direction_from( view.raw().xy(), c_pos.xy().raw() );
@@ -4139,7 +4140,6 @@ void game::mon_info_update( )
             //Safemode monster check
             monster &critter = *m;
 
-            const monster_attitude matt = critter.attitude( &u );
             const int mon_dist = rl_dist( pos, critter.pos_bub( here ) );
             if( critter.type->safemode != monster_safemode::rules ) {
                 // The monster's "safemode" decides before the player's rules
@@ -4152,6 +4152,9 @@ void game::mon_info_update( )
                                       mon_dist,
                                       u.controlling_vehicle ) == rule_state::BLACKLISTED;
             } else {
+                // attitude( &u ) runs the per-turn attitude computation; only the
+                // plain-rules branch reads it, so compute it there
+                const monster_attitude matt = critter.attitude( &u );
                 need_processing =  MATT_ATTACK == matt || ( MATT_FOLLOW == matt &&
                                    critter.get_dest() == u.pos_abs() );
             }

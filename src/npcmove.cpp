@@ -1010,7 +1010,7 @@ void npc::assess_danger()
     // pure overhead here; this loop only reads attitudes and positions.
     for( const auto &guy_ptr : get_creature_tracker().get_npcs_list() ) {
         const npc &guy = *guy_ptr;
-        if( &guy == this || guy.is_dead() ) {
+        if( &guy == this || guy.is_dead() || execution_fatal::pending( guy ) ) {
             continue;
         }
         if( !clairvoyant && !here.has_potential_los( my_pos, guy.pos_bub() ) ) {
@@ -1041,7 +1041,7 @@ void npc::assess_danger()
     const bool always_sees_you = has_flag( mon_flag_ALWAYS_SEES_YOU );
     for( const auto &critter_ptr : get_creature_tracker().get_monsters_list() ) {
         const monster &critter = *critter_ptr;
-        if( critter.is_dead() ) {
+        if( critter.is_dead() || execution_fatal::pending( critter ) ) {
             continue;
         }
         const tripoint_bub_ms critter_pos = critter.pos_bub();

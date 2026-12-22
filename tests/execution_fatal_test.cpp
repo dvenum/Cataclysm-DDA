@@ -64,6 +64,8 @@ static const execution_id
 execution_definition_execution_fatal_knife_stagger( "execution_fatal_knife_stagger" );
 static const execution_id execution_definition_test_exec_fatal_hold( "test_exec_fatal_hold" );
 
+static const faction_id faction_your_followers( "your_followers" );
+
 static const field_type_str_id field_fd_fire( "fd_fire" );
 
 static const itype_id itype_execution_fatal_test_knife( "execution_fatal_test_knife" );
@@ -212,6 +214,49 @@ std::string save_actor( const Creature &who )
         who.as_npc()->serialize( out );
     }
     return text.str();
+}
+
+void clear_plan_world()
+{
+    clear_map( -2, 1 );
+    set_time_to_day();
+}
+
+// Create a reserved fatal injury at pos, then hide the avatar so planning only
+// sees the marked creature and not its killer.
+monster &pending_monster_at( const tripoint_bub_ms &pos, const std::string &type )
+{
+    avatar &you = get_avatar();
+    you.setpos( get_map(), pos + tripoint_rel_ms::west, false );
+    monster &who = spawn_test_monster( type, pos );
+    who.set_hp( 1 );
+    equip( you );
+    REQUIRE( contact( you, who ) > 0 );
+    REQUIRE( execution_fatal::pending( who ) );
+    you.setpos( get_map(), tripoint_bub_ms( 0, 0, -2 ), false );
+    return who;
+}
+
+npc &pending_npc_at( const tripoint_bub_ms &pos, const std::string &type, bool hostile = false )
+{
+    avatar &you = get_avatar();
+    you.setpos( get_map(), pos + tripoint_rel_ms::west, false );
+    npc &who = spawn_npc( pos.xy(), type );
+    who.set_all_parts_hp_cur( 1 );
+    who.set_dodges_left( 0 );
+    if( hostile ) {
+        who.set_attitude( NPCATT_KILL );
+    }
+    equip( you );
+    REQUIRE( contact( you, who ) > 0 );
+    REQUIRE( execution_fatal::pending( who ) );
+    you.setpos( get_map(), tripoint_bub_ms( 0, 0, -2 ), false );
+    return who;
+}
+
+void hide_avatar()
+{
+    get_avatar().setpos( get_map(), tripoint_bub_ms( 0, 0, -2 ), false );
 }
 
 struct death_events : event_subscriber {
@@ -1013,4 +1058,165 @@ TEST_CASE( "fatal_execution_deadline_also_settles_an_unactivated_attack_reservat
     CHECK( execution_fatal::finalized( target ) );
     CHECK( get_globals().get_global_value( "exec_fatal_starts" ).dbl() == 0 );
     CHECK( corpses( target.pos_bub() ) == 1 );
+}
+
+TEST_CASE( "pending_monsters_are_not_plan_targets",
+           "[executions][fatal_execution][monster][vision]" )
+{
+    fatal_world world;
+    const bool pending_target = GENERATE( false, true );
+    clear_plan_world();
+    const tripoint_bub_ms candidate_pos( 52, 50, 0 );
+
+    SECTION( "reachable hostile monster scan" ) {
+        monster *candidate = nullptr;
+        if( pending_target ) {
+            candidate = &pending_monster_at( candidate_pos, "mon_audit_m20a_prey" );
+        } else {
+            candidate = &spawn_test_monster( "mon_audit_m20a_prey", candidate_pos );
+            hide_avatar();
+        }
+        monster &watcher = spawn_test_monster( "mon_audit_m20a_hunter", tripoint_bub_ms( 50, 50, 0 ) );
+        watcher.unset_dest();
+        watcher.plan( false );
+        if( pending_target ) {
+            CHECK( watcher.attack_target() == nullptr );
+            CHECK( watcher.get_dest() != candidate->pos_abs() );
+        } else {
+            CHECK( watcher.attack_target() == candidate );
+            CHECK( watcher.get_dest() == candidate->pos_abs() );
+        }
+    }
+
+    SECTION( "friendly monster direct scan" ) {
+        monster *candidate = nullptr;
+        if( pending_target ) {
+            candidate = &pending_monster_at( candidate_pos, "mon_audit_m20a_prey" );
+        } else {
+            candidate = &spawn_test_monster( "mon_audit_m20a_prey", candidate_pos );
+            hide_avatar();
+        }
+        candidate->anger = 100;
+        candidate->morale = 100;
+        monster &watcher = spawn_test_monster( "mon_audit_m20a_hunter", tripoint_bub_ms( 50, 50, 0 ) );
+        watcher.friendly = 1;
+        watcher.anger = 100;
+        watcher.morale = 100;
+        watcher.unset_dest();
+        watcher.plan( false );
+        if( pending_target ) {
+            CHECK( watcher.attack_target() == nullptr );
+            CHECK( watcher.get_dest() != candidate->pos_abs() );
+        } else {
+            CHECK( watcher.attack_target() == candidate );
+            CHECK( watcher.get_dest() == candidate->pos_abs() );
+        }
+    }
+
+    SECTION( "group morale reachable scan" ) {
+        if( pending_target ) {
+            pending_monster_at( candidate_pos, "mon_audit_m20a_hunter" );
+        } else {
+            spawn_test_monster( "mon_audit_m20a_hunter", candidate_pos );
+            hide_avatar();
+        }
+        monster &watcher = spawn_test_monster( "mon_audit_m20a_group_hunter",
+                                               tripoint_bub_ms( 50, 50, 0 ) );
+        watcher.morale = 0;
+        watcher.plan( false );
+        if( pending_target ) {
+            CHECK( watcher.morale == 0 );
+        } else {
+            CHECK( watcher.morale > 0 );
+        }
+    }
+
+    SECTION( "direct NPC scan" ) {
+        npc *candidate = nullptr;
+        if( pending_target ) {
+            candidate = &pending_npc_at( candidate_pos, "thug" );
+        } else {
+            candidate = &spawn_npc( candidate_pos.xy(), "thug" );
+            hide_avatar();
+        }
+        monster &watcher = spawn_test_monster( "mon_audit_m20a_hunter", tripoint_bub_ms( 50, 50, 0 ) );
+        watcher.anger = 100;
+        watcher.morale = 100;
+        watcher.unset_dest();
+        watcher.plan( false );
+        if( pending_target ) {
+            CHECK( watcher.attack_target() == nullptr );
+            CHECK( watcher.get_dest() != candidate->pos_abs() );
+        } else {
+            CHECK( watcher.attack_target() == candidate );
+            CHECK( watcher.get_dest() == candidate->pos_abs() );
+        }
+    }
+}
+
+TEST_CASE( "pending_creatures_are_not_npc_danger_targets",
+           "[executions][fatal_execution][npc]" )
+{
+    fatal_world world;
+    const bool pending_target = GENERATE( false, true );
+    clear_plan_world();
+    const tripoint_bub_ms candidate_pos( 52, 50, 0 );
+
+    SECTION( "monster threat scan" ) {
+        monster *candidate = nullptr;
+        if( pending_target ) {
+            candidate = &pending_monster_at( candidate_pos, "mon_audit_m20a_prey" );
+        } else {
+            candidate = &spawn_test_monster( "mon_audit_m20a_prey", candidate_pos );
+            hide_avatar();
+        }
+        candidate->anger = 100;
+        candidate->morale = 100;
+        candidate->aggro_character = true;
+
+        npc &witness = spawn_npc( tripoint_bub_ms( 54, 50, 0 ).xy(), "thug" );
+        clear_character( witness, true );
+        witness.set_attitude( NPCATT_KILL );
+        REQUIRE( witness.is_enemy() );
+        REQUIRE( witness.attitude_to( *candidate ) == Creature::Attitude::HOSTILE );
+        REQUIRE( witness.sees( get_map(), *candidate ) );
+        witness.regen_ai_cache();
+        if( pending_target ) {
+            CHECK( witness.mem_combat.assess_enemy == 0.0f );
+            CHECK( witness.current_target() == nullptr );
+        } else {
+            CHECK( witness.mem_combat.assess_enemy > 0.0f );
+        }
+    }
+
+    SECTION( "NPC threat scan" ) {
+        npc *candidate = nullptr;
+        if( pending_target ) {
+            candidate = &pending_npc_at( candidate_pos, "thug", true );
+        } else {
+            candidate = &spawn_npc( candidate_pos.xy(), "thug" );
+            candidate->set_attitude( NPCATT_KILL );
+            hide_avatar();
+        }
+        REQUIRE( candidate->is_enemy() );
+
+        npc &witness = spawn_npc( tripoint_bub_ms( 54, 50, 0 ).xy(), "test_talker" );
+        clear_character( witness, true );
+        witness.set_fac( faction_your_followers );
+        witness.set_attitude( NPCATT_FOLLOW );
+        witness.rules.clear_flag( ally_rule::follow_close );
+        witness.rules.clear_flag( ally_rule::forbid_engage );
+        witness.rules.engagement = combat_engagement::CLOSE;
+        REQUIRE( witness.is_player_ally() );
+        REQUIRE( witness.attitude_to( *candidate ) == Creature::Attitude::HOSTILE );
+        REQUIRE( witness.sees( get_map(), *candidate ) );
+        witness.recalc_sight_limits();
+        witness.regen_ai_cache();
+        if( pending_target ) {
+            CHECK( witness.mem_combat.assess_enemy == 0.0f );
+            CHECK( witness.current_target() == nullptr );
+        } else {
+            CHECK( witness.mem_combat.assess_enemy > 0.0f );
+        }
+    }
 }

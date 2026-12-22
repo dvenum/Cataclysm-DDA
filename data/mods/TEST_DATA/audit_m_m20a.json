@@ -110,5 +110,85 @@
     "copy-from": "mon_audit_m20a_watcher",
     "name": { "str": "MONDT-B14 bash skill zero" },
     "bash_skill": 0
+  },
+  {
+    "type": "MONSTER_FACTION",
+    "name": "audit_m20a_hunter",
+    "//": "Audit regression tests: hunter hates prey and human NPCs.",
+    "hate": [ "audit_m20a_prey", "human" ]
+  },
+  {
+    "type": "MONSTER_FACTION",
+    "name": "audit_m20a_prey",
+    "//": "Audit regression tests: prey hates hunters.",
+    "hate": [ "audit_m20a_hunter" ]
+  },
+  {
+    "type": "effect_type",
+    "id": "test_audit_m20a_vision_clamped",
+    "name": [ "audit m20a clamped vision" ],
+    "desc": [ "Halves sight range through a VISION_RANGE enchantment." ],
+    "enchantments": [ { "values": [ { "value": "VISION_RANGE", "multiply": -0.5 } ] } ]
+  },
+  {
+    "type": "MONSTER",
+    "id": "mon_audit_m20a_hunter",
+    "copy-from": "mon_execution_trigger_test",
+    "name": { "str_sp": "audit hunter" },
+    "description": "Regression test monster hunting the audit prey faction.",
+    "default_faction": "audit_m20a_hunter",
+    "vision_day": 30,
+    "vision_night": 30,
+    "aggression": 100,
+    "morale": 100,
+    "aggro_character": true,
+    "upgrades": false
+  },
+  {
+    "type": "MONSTER",
+    "id": "mon_audit_m20a_group_hunter",
+    "copy-from": "mon_audit_m20a_hunter",
+    "name": { "str_sp": "audit group hunter" },
+    "description": "Regression test monster with group morale.",
+    "extend": { "flags": [ "GROUP_MORALE" ] }
+  },
+  {
+    "type": "MONSTER",
+    "id": "mon_audit_m20a_prey",
+    "copy-from": "mon_execution_trigger_test",
+    "name": { "str_sp": "audit prey" },
+    "description": "Regression test monster hated by the audit hunter faction.",
+    "default_faction": "audit_m20a_prey",
+    "upgrades": false
+  },
+  {
+    "type": "MONSTER",
+    "id": "mon_audit_m20a_clamped",
+    "copy-from": "mon_audit_m20a_watcher",
+    "name": { "str_sp": "audit clamped watcher" },
+    "description": "Regression test watcher whose VISION_RANGE can be reduced by an effect.",
+    "default_faction": "zombie",
+    "vision_day": 30,
+    "vision_night": 30,
+    "aggression": 100,
+    "morale": 100,
+    "aggro_character": true,
+    "upgrades": false
+  },
+  {
+    "type": "MONSTER",
+    "id": "mon_audit_m20a_clamped_all_seeing",
+    "copy-from": "mon_audit_m20a_clamped",
+    "name": { "str_sp": "audit clamped all-seeing watcher" },
+    "description": "ALL_SEEING ignores the VISION_RANGE enchantment.",
+    "extend": { "flags": [ "ALL_SEEING" ] }
+  },
+  {
+    "type": "MONSTER",
+    "id": "mon_audit_m20a_clamped_infrared",
+    "copy-from": "mon_audit_m20a_clamped",
+    "name": { "str_sp": "audit clamped infrared watcher" },
+    "description": "INFRARED_VISION ignores the VISION_RANGE enchantment for warm targets.",
+    "extend": { "flags": [ "INFRARED_VISION" ] }
   }
 ]

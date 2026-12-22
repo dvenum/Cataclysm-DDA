@@ -11,6 +11,8 @@
 #include "point.h"
 #include "type_id.h"
 
+static const efftype_id effect_test_audit_m20a_vision_clamped( "test_audit_m20a_vision_clamped" );
+
 static const ter_str_id ter_t_floor( "t_floor" );
 
 static monster &spawn_and_clear( const tripoint_bub_ms &pos, bool set_floor )
@@ -98,4 +100,36 @@ TEST_CASE( "monster-plan-acquires-the-player-only-within-sight-range", "[monster
     zombie.unset_dest();
     zombie.plan( false );
     CHECK( zombie.get_dest() == player.pos_abs() );
+}
+
+TEST_CASE( "monster-plan-keeps-raw-vision-for-all-seeing-and-infrared", "[monster][vision]" )
+{
+    calendar::turn = midday;
+    clear_map( -2, 1 );
+    avatar &player = get_avatar();
+    player.setpos( get_map(), tripoint_bub_ms( 5, 25, 0 ), false );
+
+    const auto check_plan = [&player]( const std::string &type, bool should_target ) {
+        clear_creatures();
+        monster &watcher = spawn_test_monster( type, tripoint_bub_ms( 5, 5, 0 ) );
+        watcher.unset_dest();
+        watcher.add_effect( effect_test_audit_m20a_vision_clamped, 1_hours );
+        REQUIRE( watcher.sight_range( 0 ) == 15 );
+        watcher.plan( false );
+        if( should_target ) {
+            CHECK( watcher.get_dest() == player.pos_abs() );
+        } else {
+            CHECK( watcher.get_dest() != player.pos_abs() );
+        }
+    };
+
+    SECTION( "clamped watcher does not reach the player" ) {
+        check_plan( "mon_audit_m20a_clamped", false );
+    }
+    SECTION( "ALL_SEEING ignores the VISION_RANGE enchantment" ) {
+        check_plan( "mon_audit_m20a_clamped_all_seeing", true );
+    }
+    SECTION( "INFRARED_VISION ignores the VISION_RANGE enchantment for the warm player" ) {
+        check_plan( "mon_audit_m20a_clamped_infrared", true );
+    }
 }

@@ -404,10 +404,22 @@ static monster::sight_range_bound compute_sight_bound( const monster &watcher )
     result.computed = true;
     result.bypass = watcher.has_flag( mon_flag_ALWAYS_SEES_YOU ) ||
                     watcher.has_flag( mon_flag_MIND_SEEING ) ||
-                    watcher.has_effect( effect_monster_locked_on );
+                    watcher.has_effect( effect_monster_locked_on ) ||
+                    watcher.has_effect( effect_stumbled_into_invisible );
     if( !result.bypass ) {
-        result.bound = std::max( watcher.sight_range( 0 ),
-                                 watcher.sight_range( default_daylight_level() ) );
+        int bound = std::max( watcher.sight_range( 0 ),
+                              watcher.sight_range( default_daylight_level() ) );
+        // sees() always allows adjacent targets, even with a zero sight range.
+        bound = std::max( bound, 1 );
+        // ALL_SEEING and INFRARED_VISION (for warm targets) compare against the
+        // raw type vision, bypassing the VISION_RANGE enchantment applied by
+        // sight_range(); keep the bound conservative for those watchers.
+        if( watcher.has_flag( mon_flag_ALL_SEEING ) ||
+            watcher.has_flag( mon_flag_INFRARED_VISION ) ) {
+            bound = std::max( bound, std::max( watcher.type->vision_day,
+                                               watcher.type->vision_night ) );
+        }
+        result.bound = bound;
     }
     return result;
 }
@@ -616,7 +628,7 @@ void monster::anger_cub_threatened( monster_plan &mon_plan )
     const Creature &threat = *mon_plan.target;
     for( const shared_ptr_fast<monster> &tmp_ptr : get_creature_tracker().get_monsters_list() ) {
         monster &tmp = *tmp_ptr;
-        if( tmp.is_dead() ) {
+        if( tmp.is_dead() || execution_fatal::pending( tmp ) ) {
             continue;
         }
         bool is_baby = false;
@@ -727,7 +739,7 @@ void monster::plan( bool check_moving_vehicles )
         // only reads attitudes/rates targets, it cannot add or remove creatures.
         for( const auto &tmp_ptr : get_creature_tracker().get_monsters_list() ) {
             monster &tmp = *tmp_ptr;
-            if( tmp.is_dead() ) {
+            if( tmp.is_dead() || execution_fatal::pending( tmp ) ) {
                 continue;
             }
             if( tmp.friendly == 0 && tmp.attitude_to( *this ) == Attitude::HOSTILE &&
@@ -751,10 +763,10 @@ void monster::plan( bool check_moving_vehicles )
     }
 
     int valid_targets = ( mon_plan.target == nullptr ) ? 0 : 1;
-    // Direct tracker list, see friendly loop above; dead NPCs are skipped here.
+    // Direct tracker list, see friendly loop above; dead and pending NPCs are skipped here.
     for( const auto &who_ptr : get_creature_tracker().get_npcs_list() ) {
         npc &who = *who_ptr;
-        if( who.is_dead() ) {
+        if( who.is_dead() || execution_fatal::pending( who ) ) {
             continue;
         }
         mf_attitude faction_att = faction.obj().attitude( who.get_monster_faction() );
@@ -851,7 +863,7 @@ void monster::plan( bool check_moving_vehicles )
                 return;
             }
             monster *mon_ptr = dynamic_cast<monster *>( other );
-            if( mon_ptr == nullptr ) {
+            if( mon_ptr == nullptr || execution_fatal::pending( *mon_ptr ) ) {
                 return;
             }
             monster &mon = *mon_ptr;
@@ -928,7 +940,7 @@ void monster::plan( bool check_moving_vehicles )
                 return;
             }
             monster *mon_ptr = dynamic_cast<monster *>( other );
-            if( mon_ptr == nullptr ) {
+            if( mon_ptr == nullptr || execution_fatal::pending( *mon_ptr ) ) {
                 return;
             }
             monster &mon = *mon_ptr;

@@ -299,7 +299,6 @@ static const efftype_id effect_onfire( "onfire" );
 static const efftype_id effect_pet( "pet" );
 static const efftype_id effect_psi_stunned( "psi_stunned" );
 static const efftype_id effect_revived_marker( "revived_marker" );
-static const efftype_id effect_sleep( "sleep" );
 static const efftype_id effect_ridden( "ridden" );
 static const efftype_id effect_riding( "riding" );
 static const efftype_id effect_stunned( "stunned" );
@@ -4036,16 +4035,6 @@ std::vector<monster *> game::get_fishable_monsters( std::unordered_set<tripoint_
 void game::mon_info_update( )
 {
     cata_timer mon_info_update_timer( "mon_info_update" );
-    // While the avatar sleeps this runs every turn only to maintain display and
-    // safemode data nobody can see; refresh it at most once a second of game
-    // time instead. Waking clears the sleep effect, and the input loop calls
-    // this before handling input, so an awake player always gets fresh data.
-    static time_point last_sleeping_update = calendar::before_time_starts;
-    if( u.has_effect( effect_sleep ) &&
-        calendar::turn < last_sleeping_update + 1_seconds ) {
-        return;
-    }
-    last_sleeping_update = calendar::turn;
     const map &here = get_map();
     const tripoint_bub_ms pos = u.pos_bub( here );
 

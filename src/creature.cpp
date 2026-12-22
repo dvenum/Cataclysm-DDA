@@ -744,13 +744,11 @@ bool Creature::sees( const map &here, const Creature &critter ) const
 
     // If we cannot see without any of the penalties below, bail now. An invisible avatar has no
     // visibility of their own to scale the range by, so true sight traces the line instead.
-    bool critter_char_invisible = false;
-    if( sees_through_hiding && ch != nullptr ) {
-        critter_char_invisible = ch->is_invisible();
-        critter_invisible = critter_char_invisible;
-        critter_invisible_known = true;
-    }
-    const bool symmetric_with_avatar = critter.is_avatar() && !critter_char_invisible;
+    // is_invisible() is only needed for the avatar: for any other target,
+    // visible() already accepts it when sees_through_hiding is true.
+    const bool symmetric_with_avatar = critter.is_avatar() &&
+                                       !( sees_through_hiding && ch != nullptr &&
+                                          ch->is_invisible() );
     // Consciousness was already checked above; skip the repeat in sees(point).
     // Character observers must go through their virtual sees(point) (player
     // pl_sees, clairvoyance), so the shortcut is only for other creatures.

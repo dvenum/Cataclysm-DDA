@@ -58,6 +58,62 @@ class nc_color;
 class npc;
 class talker;
 
+// Short-lived cache for repeated sight checks by one observer during a single
+// read-only AI pass. Target positions, lighting, and target visibility are
+// deliberately not cached; callers must not reuse this across state changes.
+class visibility_context
+{
+    public:
+        explicit visibility_context( const Creature &observer,
+                                     std::optional<int> clairvoyance = std::nullopt );
+        bool applies_to( const Creature &observer ) const {
+            return observer_ == &observer;
+        }
+        void invalidate();
+
+        int clairvoyance() const;
+        bool always_sees_you() const;
+        bool all_seeing() const;
+        bool mind_seeing() const;
+        bool true_seeing() const;
+        bool truesight() const;
+        bool infrared_vision() const;
+        bool locked_on() const;
+        bool stumbled_into_invisible() const;
+        bool telepathic_ignorance() const;
+        bool no_sight() const;
+        bool mind_seeing_bonus_5() const;
+        bool mind_seeing_bonus_10() const;
+        bool mind_seeing_bonus_20() const;
+        bool mind_seeing_bonus_30() const;
+        int effective_perception() const;
+        int sight_range_day( float daylight ) const;
+        int sight_range_night() const;
+        float player_visibility() const;
+
+    private:
+        const Creature *observer_;
+        mutable std::optional<int> clairvoyance_;
+        mutable std::optional<bool> always_sees_you_;
+        mutable std::optional<bool> all_seeing_;
+        mutable std::optional<bool> mind_seeing_;
+        mutable std::optional<bool> true_seeing_;
+        mutable std::optional<bool> truesight_;
+        mutable std::optional<bool> infrared_vision_;
+        mutable std::optional<bool> locked_on_;
+        mutable std::optional<bool> stumbled_into_invisible_;
+        mutable std::optional<bool> telepathic_ignorance_;
+        mutable std::optional<bool> no_sight_;
+        mutable std::optional<bool> mind_seeing_bonus_5_;
+        mutable std::optional<bool> mind_seeing_bonus_10_;
+        mutable std::optional<bool> mind_seeing_bonus_20_;
+        mutable std::optional<bool> mind_seeing_bonus_30_;
+        mutable std::optional<int> effective_perception_;
+        mutable std::optional<int> sight_range_day_;
+        mutable std::optional<int> sight_range_night_;
+        mutable std::optional<float> player_visibility_;
+};
+
 namespace enchant_vals
 {
 enum class mod : int;
@@ -430,9 +486,10 @@ class Creature : public viewer
          * the other monster is visible.
          */
         /*@{*/
-        bool sees( const map &here, const Creature &critter ) const override;
+        bool sees( const map &here, const Creature &critter,
+                   visibility_context *context = nullptr ) const override;
         bool sees( const map &here, const tripoint_bub_ms &t, bool is_avatar = false,
-                   int range_mod = 0 ) const override;
+                   int range_mod = 0, visibility_context *context = nullptr ) const override;
         /*@}*/
 
         /**

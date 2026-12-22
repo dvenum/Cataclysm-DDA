@@ -7825,20 +7825,23 @@ npc_attitude Character::get_attitude() const
 }
 
 bool Character::sees( const map &here, const tripoint_bub_ms &t, bool is_avatar,
-                      int range_mod ) const
+                      int range_mod, visibility_context *context ) const
 {
     const int wanted_range = rl_dist( pos_bub( here ), t );
     // Clairvoyance is a cheap cache lookup and can answer "yes" before the
     // full visibility trace runs
-    if( wanted_range < MAX_CLAIRVOYANCE && wanted_range < clairvoyance() ) {
+    const int clair = context != nullptr && context->applies_to( *this ) ?
+                      context->clairvoyance() : clairvoyance();
+    if( wanted_range < MAX_CLAIRVOYANCE && wanted_range < clair ) {
         return true;
     }
 
     return this->is_avatar() ? here.pl_sees( t, std::min( sight_max, wanted_range ) ) :
-           Creature::sees( here, t, is_avatar, range_mod );
+           Creature::sees( here, t, is_avatar, range_mod, context );
 }
 
-bool Character::sees( const map &here, const Creature &critter ) const
+bool Character::sees( const map &here, const Creature &critter,
+                      visibility_context *context ) const
 {
     // This handles only the player/npc specific stuff (monsters don't have traits or bionics).
     if( std::abs( posz() - critter.posz() ) > fov_3d_z_range ) {
@@ -7846,7 +7849,8 @@ bool Character::sees( const map &here, const Creature &critter ) const
     }
     // Clairvoyance is a cheap cache lookup; only pay for the distance when it
     // could actually matter
-    const int clair = clairvoyance();
+    const int clair = context != nullptr && context->applies_to( *this ) ?
+                      context->clairvoyance() : clairvoyance();
     if( clair > 0 ) {
         const int dist = rl_dist( pos_abs(), critter.pos_abs() );
         if( dist < MAX_CLAIRVOYANCE && dist < clair ) {
@@ -7858,7 +7862,7 @@ bool Character::sees( const map &here, const Creature &critter ) const
         here.get_field( critter.pos_bub( here ), field_fd_clairvoyant ) ) {
         return true;
     }
-    return Creature::sees( here, critter );
+    return Creature::sees( here, critter, context );
 }
 
 void Character::set_destination( const std::vector<tripoint_bub_ms> &route,

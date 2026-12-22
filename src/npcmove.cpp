@@ -1008,7 +1008,11 @@ void npc::assess_danger()
     }
 
     // find our Character friends and enemies
-    const bool clairvoyant = clairvoyance();
+    // Effects can change during the fire scan above, so start the temporary
+    // visibility snapshot only after that work is complete. The entity lists
+    // below are read-only with respect to this NPC's sight state.
+    visibility_context sight_context( *this, clairvoyance() );
+    const bool clairvoyant = static_cast<bool>( sight_context.clairvoyance() );
     // Direct tracker lists: assess_danger runs per NPC decision and copying
     // the whole NPC/monster lists (with dead/pending filtering) per call is
     // pure overhead here; this loop only reads attitudes and positions.
@@ -1030,7 +1034,8 @@ void npc::assess_danger()
         const Attitude att = attitude_to( guy );
         if( att == Attitude::FRIENDLY ) {
             ai_cache.friends.emplace_back( g->shared_from( guy ) );
-        } else if( att == Attitude::HOSTILE && sees( here, guy.pos_bub( here ) ) ) {
+        } else if( att == Attitude::HOSTILE &&
+                   sees( here, guy.pos_bub( here ), false, 0, &sight_context ) ) {
             ai_cache.hostile_guys.emplace_back( g->shared_from( guy ) );
         }
     }
@@ -1086,7 +1091,7 @@ void npc::assess_danger()
         if( att != Attitude::HOSTILE && attitude_to( critter ) != Attitude::HOSTILE ) {
             continue;
         }
-        if( !sees( here, critter ) ) {
+        if( !sees( here, critter, &sight_context ) ) {
             continue;
         }
 
@@ -1103,6 +1108,7 @@ void npc::assess_danger()
                                name, critter.type->nname() );
                 if( critter_threat > 2 * ( 8.0f + personality.bravery + rng( 0, 5 ) ) ) {
                     warn_about( "monster", 10_minutes, critter.type->nname(), dist, critter_pos );
+                    sight_context.invalidate();
                 }
             } else {
                 add_msg_debug( debugmode::DF_NPC_COMBATAI,
@@ -1119,6 +1125,7 @@ void npc::assess_danger()
             mem_combat.assess_enemy += critter_threat;
             if( critter_threat > ( 8.0f + personality.bravery + rng( 0, 5 ) ) ) {
                 warn_about( "monster", 10_minutes, critter.type->nname(), dist, critter_pos );
+                sight_context.invalidate();
             }
             if( preferred_close_range < dist && dist <= preferred_medium_range &&
                 critter_threat > mem_combat.my_defence_assess / 5.0f ) {

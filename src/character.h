@@ -4249,9 +4249,10 @@ class Character : public Creature, public visitable
 
         // see Creature::sees
         bool sees( const map &here, const tripoint_bub_ms &t, bool is_avatar = false,
-                   int range_mod = 0 ) const override;
+                   int range_mod = 0, visibility_context *context = nullptr ) const override;
         // see Creature::sees
-        bool sees( const map &here, const Creature &critter ) const override;
+        bool sees( const map &here, const Creature &critter,
+                   visibility_context *context = nullptr ) const override;
         Attitude attitude_to( const Creature &other ) const override;
         virtual npc_attitude get_attitude() const;
 

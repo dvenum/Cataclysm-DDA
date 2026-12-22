@@ -446,7 +446,7 @@ static const monster::sight_range_bound &ensure_sight_bound( monster::sight_rang
 
 float monster::rate_target( Creature &c, float best, bool smart,
                             sight_range_bound *bound_cache,
-                            bool known_visible ) const
+                            bool known_visible, visibility_context *visibility ) const
 {
     const map &here = get_map();
 
@@ -470,7 +470,7 @@ float monster::rate_target( Creature &c, float best, bool smart,
 
     // The caller of this plan pass may have already run the full visibility
     // trace for this target; skip the repeat then.
-    if( !known_visible && !sees( here, c ) ) {
+    if( !known_visible && !sees( here, c, visibility ) ) {
         return FLT_MAX;
     }
 
@@ -708,16 +708,19 @@ void monster::plan( bool check_moving_vehicles )
         sees( here, player_character.pos_bub( here ), true ) ) {
         add_effect( effect_monster_locked_on, 2_minutes );
     }
+    // Sight checks below only inspect the monster and their targets. Keep the
+    // cache local to this planning pass, after the possible locked-on update.
+    visibility_context visibility( *this );
     // If we can see the player, move toward them or flee.
     if( friendly == 0 &&
         seen_levels.test( player_character.posz() + OVERMAP_DEPTH ) &&
         !beyond_sight_range( ensure_sight_bound( bound_cache, *this ), player_character,
                              rl_dist( pos_abs(), player_character.pos_abs() ) ) &&
-        sees( here, player_character ) ) {
+        sees( here, player_character, &visibility ) ) {
         mon_plan.dist =
             rate_target( player_character, mon_plan.dist, mon_plan.smart_planning, &bound_cache,
                          // the sees() above already covered this target
-                         true );
+                         true, &visibility );
         mon_plan.fleeing = mon_plan.fleeing || is_fleeing( player_character );
         mon_plan.target = &player_character;
         if( !mon_plan.fleeing && anger <= mon_plan.hostile_seen_cap ) {
@@ -755,7 +758,7 @@ void monster::plan( bool check_moving_vehicles )
             if( tmp.friendly == 0 && seen_levels.test( tmp.posz() + OVERMAP_DEPTH ) &&
                 tmp.attitude_to( *this ) == Attitude::HOSTILE ) {
                 float rating = rate_target( tmp, mon_plan.dist, mon_plan.smart_planning,
-                                            &bound_cache );
+                                            &bound_cache, false, &visibility );
                 if( rating < mon_plan.dist ) {
                     mon_plan.target = &tmp;
                     mon_plan.dist = rating;
@@ -792,7 +795,7 @@ void monster::plan( bool check_moving_vehicles )
         // only if it is seen and we aren't ignoring it.
         const bool hated = faction_att == MFA_HATE;
         float rating = rate_target( who, hated ? mon_plan.dist * 2 : mon_plan.dist,
-                                    mon_plan.smart_planning, &bound_cache );
+                                    mon_plan.smart_planning, &bound_cache, false, &visibility );
         const monster_attitude att_to_who = attitude( &who );
         const bool prefer_hated = hated && rating < FLT_MAX && rating * 0.5f < mon_plan.dist &&
                                   att_to_who != MATT_FPASSIVE && att_to_who != MATT_IGNORE &&
@@ -847,8 +850,9 @@ void monster::plan( bool check_moving_vehicles )
     // MONAI-J08: the CONDITION triggers, about the target chosen so far
     process_condition_triggers( mon_plan.target );
     // Condition-trigger EOCs may have changed this watcher's own sight
-    // state; recompute the bound for the remaining candidate scans.
+    // state; discard both sight snapshots for the remaining candidate scans.
     bound_cache = sight_range_bound{};
+    visibility.invalidate();
 
     mon_plan.fleeing = mon_plan.fleeing || ( mood == MATT_FLEE );
     // Throttle monster thinking, if there are no apparent threats, stop paying
@@ -869,7 +873,8 @@ void monster::plan( bool check_moving_vehicles )
             const mf_attitude faction_att = faction->attitude( other );
             return !( faction_att == MFA_NEUTRAL || faction_att == MFA_FRIENDLY );
         },
-        [this, &seen_levels, &mon_plan, &valid_targets, &bound_cache]( Creature * other ) {
+        [this, &seen_levels, &mon_plan, &valid_targets, &bound_cache,
+         &visibility]( Creature * other ) {
             if( !seen_levels.test( other->posz() + OVERMAP_DEPTH ) ) {
                 return;
             }
@@ -879,7 +884,8 @@ void monster::plan( bool check_moving_vehicles )
             }
             monster &mon = *mon_ptr;
             float rating =
-                rate_target( mon, mon_plan.dist, mon_plan.smart_planning, &bound_cache );
+                rate_target( mon, mon_plan.dist, mon_plan.smart_planning, &bound_cache, false,
+                             &visibility );
             if( rating == mon_plan.dist ) {
                 ++valid_targets;
                 if( one_in( valid_targets ) ) {
@@ -920,7 +926,8 @@ void monster::plan( bool check_moving_vehicles )
             if( driver ) {
                 mon_plan.target = driver;
                 mon_plan.dist =
-                    rate_target( *driver, mon_plan.dist, mon_plan.smart_planning, &bound_cache );
+                    rate_target( *driver, mon_plan.dist, mon_plan.smart_planning, &bound_cache,
+                                 false, &visibility );
             }
         }
     }
@@ -946,7 +953,7 @@ void monster::plan( bool check_moving_vehicles )
         [actual_faction]( const mfaction_id & other ) {
             return actual_faction == other;
         },
-        [this, &seen_levels, &mon_plan, &bound_cache]( Creature * other ) {
+        [this, &seen_levels, &mon_plan, &bound_cache, &visibility]( Creature * other ) {
             if( !seen_levels.test( other->posz() + OVERMAP_DEPTH ) ) {
                 return;
             }
@@ -956,7 +963,8 @@ void monster::plan( bool check_moving_vehicles )
             }
             monster &mon = *mon_ptr;
             float rating =
-                rate_target( mon, mon_plan.dist, mon_plan.smart_planning, &bound_cache );
+                rate_target( mon, mon_plan.dist, mon_plan.smart_planning, &bound_cache, false,
+                             &visibility );
             if( mon_plan.group_morale && rating <= 10 ) {
                 morale += 10 - rating;
             }

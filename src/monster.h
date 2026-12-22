@@ -307,7 +307,8 @@ class monster : public Creature
         // state, letting rate_target skip its own full visibility trace.
         float rate_target( Creature &c, float best, bool smart = false,
                            sight_range_bound *bound_cache = nullptr,
-                           bool known_visible = false ) const;
+                           bool known_visible = false,
+                           visibility_context *visibility = nullptr ) const;
         // is it mating season?
         bool mating_angry() const;
         void plan( bool check_moving_vehicles = true );

@@ -611,11 +611,194 @@ static bool majority_rule( const bool a_vote, const bool b_vote, const bool c_vo
     return ( a_vote + b_vote + c_vote ) > 1;
 }
 
-static bool sees_point_checked( const Creature &who, const map &here, const tripoint_bub_ms &t,
-                                bool is_avatar, int range_mod );
-
-bool Creature::sees( const map &here, const Creature &critter ) const
+visibility_context::visibility_context( const Creature &observer,
+                                        const std::optional<int> clairvoyance )
+    : observer_( &observer ), clairvoyance_( clairvoyance )
 {
+}
+
+void visibility_context::invalidate()
+{
+    clairvoyance_.reset();
+    always_sees_you_.reset();
+    all_seeing_.reset();
+    mind_seeing_.reset();
+    true_seeing_.reset();
+    truesight_.reset();
+    infrared_vision_.reset();
+    locked_on_.reset();
+    stumbled_into_invisible_.reset();
+    telepathic_ignorance_.reset();
+    no_sight_.reset();
+    mind_seeing_bonus_5_.reset();
+    mind_seeing_bonus_10_.reset();
+    mind_seeing_bonus_20_.reset();
+    mind_seeing_bonus_30_.reset();
+    effective_perception_.reset();
+    sight_range_day_.reset();
+    sight_range_night_.reset();
+    player_visibility_.reset();
+}
+
+int visibility_context::clairvoyance() const
+{
+    if( !clairvoyance_ ) {
+        const Character *ch = observer_->as_character();
+        clairvoyance_ = ch == nullptr ? 0 : ch->clairvoyance();
+    }
+    return *clairvoyance_;
+}
+
+bool visibility_context::always_sees_you() const
+{
+    if( !always_sees_you_ ) {
+        always_sees_you_ = observer_->has_flag( mon_flag_ALWAYS_SEES_YOU );
+    }
+    return *always_sees_you_;
+}
+
+bool visibility_context::all_seeing() const
+{
+    if( !all_seeing_ ) {
+        all_seeing_ = observer_->has_flag( mon_flag_ALL_SEEING );
+    }
+    return *all_seeing_;
+}
+
+bool visibility_context::mind_seeing() const
+{
+    if( !mind_seeing_ ) {
+        mind_seeing_ = observer_->has_flag( mon_flag_MIND_SEEING );
+    }
+    return *mind_seeing_;
+}
+
+bool visibility_context::true_seeing() const
+{
+    if( !true_seeing_ ) {
+        true_seeing_ = observer_->has_flag( json_flag_TRUE_SEEING );
+    }
+    return *true_seeing_;
+}
+
+bool visibility_context::truesight() const
+{
+    if( !truesight_ ) {
+        truesight_ = observer_->has_flag( mon_flag_TRUESIGHT );
+    }
+    return *truesight_;
+}
+
+bool visibility_context::infrared_vision() const
+{
+    if( !infrared_vision_ ) {
+        infrared_vision_ = observer_->has_flag( mon_flag_INFRARED_VISION );
+    }
+    return *infrared_vision_;
+}
+
+bool visibility_context::locked_on() const
+{
+    if( !locked_on_ ) {
+        locked_on_ = observer_->has_effect( effect_monster_locked_on );
+    }
+    return *locked_on_;
+}
+
+bool visibility_context::stumbled_into_invisible() const
+{
+    if( !stumbled_into_invisible_ ) {
+        stumbled_into_invisible_ = observer_->has_effect( effect_stumbled_into_invisible );
+    }
+    return *stumbled_into_invisible_;
+}
+
+bool visibility_context::telepathic_ignorance() const
+{
+    if( !telepathic_ignorance_ ) {
+        telepathic_ignorance_ = observer_->has_effect( effect_telepathic_ignorance );
+    }
+    return *telepathic_ignorance_;
+}
+
+bool visibility_context::no_sight() const
+{
+    if( !no_sight_ ) {
+        no_sight_ = observer_->has_effect( effect_no_sight );
+    }
+    return *no_sight_;
+}
+
+bool visibility_context::mind_seeing_bonus_5() const
+{
+    if( !mind_seeing_bonus_5_ ) {
+        mind_seeing_bonus_5_ = observer_->has_effect( effect_eff_mind_seeing_bonus_5 );
+    }
+    return *mind_seeing_bonus_5_;
+}
+
+bool visibility_context::mind_seeing_bonus_10() const
+{
+    if( !mind_seeing_bonus_10_ ) {
+        mind_seeing_bonus_10_ = observer_->has_effect( effect_eff_mind_seeing_bonus_10 );
+    }
+    return *mind_seeing_bonus_10_;
+}
+
+bool visibility_context::mind_seeing_bonus_20() const
+{
+    if( !mind_seeing_bonus_20_ ) {
+        mind_seeing_bonus_20_ = observer_->has_effect( effect_eff_mind_seeing_bonus_20 );
+    }
+    return *mind_seeing_bonus_20_;
+}
+
+bool visibility_context::mind_seeing_bonus_30() const
+{
+    if( !mind_seeing_bonus_30_ ) {
+        mind_seeing_bonus_30_ = observer_->has_effect( effect_eff_mind_seeing_bonus_30 );
+    }
+    return *mind_seeing_bonus_30_;
+}
+
+int visibility_context::effective_perception() const
+{
+    if( !effective_perception_ ) {
+        effective_perception_ = observer_->get_eff_per();
+    }
+    return *effective_perception_;
+}
+
+int visibility_context::sight_range_day( const float daylight ) const
+{
+    if( !sight_range_day_ ) {
+        sight_range_day_ = observer_->sight_range( daylight );
+    }
+    return *sight_range_day_;
+}
+
+int visibility_context::sight_range_night() const
+{
+    if( !sight_range_night_ ) {
+        sight_range_night_ = observer_->sight_range( 0 );
+    }
+    return *sight_range_night_;
+}
+
+float visibility_context::player_visibility() const
+{
+    if( !player_visibility_ ) {
+        player_visibility_ = get_player_character().visibility() / 100.0f;
+    }
+    return *player_visibility_;
+}
+
+static bool sees_point_checked( const Creature &who, const map &here, const tripoint_bub_ms &t,
+                                bool is_avatar, int range_mod, visibility_context *context );
+
+bool Creature::sees( const map &here, const Creature &critter, visibility_context *context ) const
+{
+    visibility_context *sight = context != nullptr && context->applies_to( *this ) ? context : nullptr;
     const Character *ch = critter.as_character();
 
     const tripoint_bub_ms pos = pos_bub( here );
@@ -640,17 +823,22 @@ bool Creature::sees( const map &here, const Creature &critter ) const
         return false;
     }
 
-    if( critter.has_flag( mon_flag_ALWAYS_VISIBLE ) || ( ( has_flag( mon_flag_ALWAYS_SEES_YOU ) ||
-            has_effect( effect_monster_locked_on ) ) && critter.is_avatar() ) ) {
+    if( critter.has_flag( mon_flag_ALWAYS_VISIBLE ) ) {
+        return true;
+    }
+    if( ( ( sight != nullptr ? sight->always_sees_you() :
+            has_flag( mon_flag_ALWAYS_SEES_YOU ) ) ||
+          ( sight != nullptr ? sight->locked_on() : has_effect( effect_monster_locked_on ) ) ) &&
+        critter.is_avatar() ) {
         return true;
     }
 
-    if( this->has_flag( mon_flag_ALL_SEEING ) ) {
+    if( sight != nullptr ? sight->all_seeing() : this->has_flag( mon_flag_ALL_SEEING ) ) {
         const monster *m = this->as_monster();
         return target_range <= std::max( m->type->vision_day, m->type->vision_night );
     }
 
-    if( this->has_flag( mon_flag_MIND_SEEING ) ) {
+    if( sight != nullptr ? sight->mind_seeing() : this->has_flag( mon_flag_MIND_SEEING ) ) {
         bool char_has_mindshield = ch && ch->has_flag( json_flag_TEEPSHIELD );
         bool has_eff_flag_seer_protection = critter.has_effect( effect_eff_monster_immune_to_telepathy ) ||
                                             critter.has_flag( mon_flag_TEEP_IMMUNE );
@@ -658,9 +846,14 @@ bool Creature::sees( const map &here, const Creature &critter ) const
                                  !has_eff_flag_seer_protection;
 
         if( seen_by_mindseers ) {
-            int mindsight_bonus_range = ( has_effect( effect_eff_mind_seeing_bonus_5 ) * 5 ) + ( has_effect(
-                                            effect_eff_mind_seeing_bonus_10 ) * 10 ) + ( has_effect( effect_eff_mind_seeing_bonus_20 ) * 20 )
-                                        + ( has_effect( effect_eff_mind_seeing_bonus_30 ) * 30 );
+            int mindsight_bonus_range = ( ( sight != nullptr ? sight->mind_seeing_bonus_5() :
+                                            has_effect( effect_eff_mind_seeing_bonus_5 ) ) * 5 ) +
+                                        ( ( sight != nullptr ? sight->mind_seeing_bonus_10() :
+                                            has_effect( effect_eff_mind_seeing_bonus_10 ) ) * 10 ) +
+                                        ( ( sight != nullptr ? sight->mind_seeing_bonus_20() :
+                                            has_effect( effect_eff_mind_seeing_bonus_20 ) ) * 20 ) +
+                                        ( ( sight != nullptr ? sight->mind_seeing_bonus_30() :
+                                            has_effect( effect_eff_mind_seeing_bonus_30 ) ) * 30 );
             int mindsight_vision = 5 + mindsight_bonus_range;
             return target_range <= mindsight_vision;
         }
@@ -675,8 +868,9 @@ bool Creature::sees( const map &here, const Creature &critter ) const
     // creatures as they see any other, so range, light and walls still apply (MONDT-B07)
     // The flag/effect queries on the critter are results of full scans when it is a
     // character, so each is asked at most once per sees() call and reused below.
-    const bool watcher_true_sight = has_flag( json_flag_TRUE_SEEING ) ||
-                                    has_flag( mon_flag_TRUESIGHT );
+    const bool watcher_true_sight = sight != nullptr ?
+                                    sight->true_seeing() || sight->truesight() :
+                                    has_flag( json_flag_TRUE_SEEING ) || has_flag( mon_flag_TRUESIGHT );
     bool critter_invisible_eff = false;
     bool critter_camouflage = false;
     bool sees_through_hiding = false;
@@ -689,7 +883,8 @@ bool Creature::sees( const map &here, const Creature &critter ) const
     }
 
     // Creature has stumbled into an invisible player and is now aware of them
-    if( has_effect( effect_stumbled_into_invisible ) &&
+    if( ( sight != nullptr ? sight->stumbled_into_invisible() :
+          has_effect( effect_stumbled_into_invisible ) ) &&
         here.has_field_at( critter_pos, field_fd_last_known ) && critter.is_avatar() ) {
         return true;
     }
@@ -706,7 +901,8 @@ bool Creature::sees( const map &here, const Creature &critter ) const
 
     // Creatures with infrared vision check here after invisibility. Darkness doesn't hide a
     // warm creature from them, but walls do.
-    if( this->has_flag( mon_flag_INFRARED_VISION ) && critter.is_warm() ) {
+    if( ( sight != nullptr ? sight->infrared_vision() :
+          this->has_flag( mon_flag_INFRARED_VISION ) ) && critter.is_warm() ) {
         const monster *m = this->as_monster();
         const int infrared_range = std::max( m->type->vision_day, m->type->vision_night );
         return target_range <= infrared_range && here.sees( pos, critter_pos, infrared_range );
@@ -748,20 +944,21 @@ bool Creature::sees( const map &here, const Creature &critter ) const
     // visible() already accepts it when sees_through_hiding is true.
     const bool symmetric_with_avatar = critter.is_avatar() &&
                                        !( sees_through_hiding && ch != nullptr &&
-                                          ch->is_invisible() );
+                                           ch->is_invisible() );
     // Consciousness was already checked above; skip the repeat in sees(point).
     // Character observers must go through their virtual sees(point) (player
     // pl_sees, clairvoyance), so the shortcut is only for other creatures.
     const bool point_visible = as_character() != nullptr
-                               ? sees( here, critter_pos, symmetric_with_avatar )
+                               ? sees( here, critter_pos, symmetric_with_avatar, 0, sight )
                                : sees_point_checked( *this, here, critter_pos,
-                                                     symmetric_with_avatar, 0 );
+                                                     symmetric_with_avatar, 0, sight );
     if( !point_visible ) {
         return false;
     }
 
     // Used with the Mind over Matter power Obscurity, to telepathically erase yourself from a target's perceptions
-    if( has_effect( effect_telepathic_ignorance ) &&
+    if( ( sight != nullptr ? sight->telepathic_ignorance() :
+          has_effect( effect_telepathic_ignorance ) ) &&
         critter.has_effect( effect_telepathic_ignorance_self ) ) {
         return false;
     }
@@ -775,9 +972,9 @@ bool Creature::sees( const map &here, const Creature &critter ) const
         ( !sees_through_hiding &&
           ( watcher_true_sight ? critter_camouflage :
             critter.has_flag( mon_flag_CAMOUFLAGE ) ) &&
-          target_range > this->get_eff_per() ) ||
+          target_range > ( sight != nullptr ? sight->effective_perception() : this->get_eff_per() ) ) ||
         ( critter_water_camouflage &&
-          target_range > this->get_eff_per() &&
+          target_range > ( sight != nullptr ? sight->effective_perception() : this->get_eff_per() ) &&
           ( critter.is_likely_underwater( here ) ||
             here.has_flag( ter_furn_flag::TFLAG_DEEP_WATER, critter_pos ) ||
             ( here.has_flag( ter_furn_flag::TFLAG_SHALLOW_WATER, critter_pos ) &&
@@ -856,8 +1053,9 @@ int partial_cover_sight_range( const int coverage, const creature_size size, con
 // Body of sees(point) for callers that have already checked the observer is
 // conscious; sight_range at the endpoints is reused instead of recomputed.
 static bool sees_point_checked( const Creature &who, const map &here, const tripoint_bub_ms &t,
-                                bool is_avatar, int range_mod )
+                                bool is_avatar, int range_mod, visibility_context *context )
 {
+    visibility_context *sight = context != nullptr && context->applies_to( who ) ? context : nullptr;
     if( std::abs( who.posz() - t.z() ) > fov_3d_z_range ) {
         return false;
     }
@@ -865,8 +1063,10 @@ static bool sees_point_checked( const Creature &who, const map &here, const trip
     const tripoint_bub_ms pos = who.pos_bub( here );
     const float ambient = here.ambient_light_at( t );
     const float daylight = default_daylight_level();
-    const int range_day = who.sight_range( daylight );
-    const int range_night = who.sight_range( 0 );
+    const int range_day = sight != nullptr ? sight->sight_range_day( daylight ) :
+                          who.sight_range( daylight );
+    const int range_night = sight != nullptr ? sight->sight_range_night() :
+                            who.sight_range( 0 );
     const int range_cur = ambient == 0 ? range_night :
                           ambient == daylight ? range_day : who.sight_range( ambient );
     const int range_max = std::max( range_day, range_night );
@@ -882,7 +1082,7 @@ static bool sees_point_checked( const Creature &who, const map &here, const trip
         } else {
             range = range_min;
         }
-        if( who.has_effect( effect_no_sight ) ) {
+        if( sight != nullptr ? sight->no_sight() : who.has_effect( effect_no_sight ) ) {
             range = 1;
         }
         if( range_mod > 0 ) {
@@ -890,7 +1090,8 @@ static bool sees_point_checked( const Creature &who, const map &here, const trip
         }
         if( is_avatar ) {
             // Special case monster -> player visibility, forcing it to be symmetric with player vision.
-            const float player_visibility_factor = get_player_character().visibility() / 100.0f;
+            const float player_visibility_factor = sight != nullptr ? sight->player_visibility() :
+                                                   get_player_character().visibility() / 100.0f;
             int adj_range = std::floor( range * player_visibility_factor );
             return adj_range >= wanted_range &&
                    here.get_cache_ref( who.posz() ).seen_cache[pos.x()][pos.y()] > LIGHT_TRANSPARENCY_SOLID;
@@ -903,13 +1104,13 @@ static bool sees_point_checked( const Creature &who, const map &here, const trip
 }
 
 bool Creature::sees( const map &here, const tripoint_bub_ms &t, bool is_avatar,
-                     int range_mod ) const
+                     int range_mod, visibility_context *context ) const
 {
     if( incapacitation::unconscious( *this ) ||
         ( !this->is_avatar() && execution_fatal::pending( *this ) ) ) {
         return false;
     }
-    return sees_point_checked( *this, here, t, is_avatar, range_mod );
+    return sees_point_checked( *this, here, t, is_avatar, range_mod, context );
 }
 
 // Helper function to check if potential area of effect of a weapon overlaps vehicle

@@ -5033,9 +5033,12 @@ int iuse::towel_common( Character *p, item *it, bool )
 
         towelUsed = true;
         if( it && it->typeId() == itype_towel ) {
-            it->item_counter = to_turns<int>( 30_minutes );
             // change "towel" to a "towel_wet" (different flavor text/color)
             it->convert( itype_towel_wet, p );
+            it->item_counter = to_turns<int>( 30_minutes );
+            // WET, active items have their timer decremented every turn
+            it->set_flag( flag_WET );
+            it->active = true;
         }
 
         // default message
@@ -5049,11 +5052,6 @@ int iuse::towel_common( Character *p, item *it, bool )
             mult = 1;
         }
         p->mod_moves( -to_moves<int>( 1_seconds ) * 0.5 * mult );
-        if( it ) {
-            // WET, active items have their timer decremented every turn
-            it->set_flag( flag_WET );
-            it->active = true;
-        }
     }
     return it ? 1 : 0;
 }

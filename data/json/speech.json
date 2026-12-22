@@ -3077,45 +3077,37 @@
   },
   {
     "type": "speech",
-    "id": "speech_mon_feral_cop_1",
-    "speaker": [ "mon_feral_cop", "mon_mi_go", "mon_mi_go_slaver" ],
+    "id": "speech_mon_mi_go_277",
+    "speaker": [ "mon_mi_go", "mon_mi_go_slaver" ],
     "sound": "\"STOP RESISTING!!!\"",
     "volume": 25
   },
   {
     "type": "speech",
-    "id": "speech_mon_feral_cop_2",
-    "speaker": [ "mon_feral_cop", "mon_mi_go", "mon_mi_go_slaver" ],
+    "id": "speech_mon_mi_go_278",
+    "speaker": [ "mon_mi_go", "mon_mi_go_slaver" ],
     "sound": "\"GET ON THE GROUND, NOW!\"",
     "volume": 25
   },
   {
     "type": "speech",
-    "id": "speech_mon_feral_cop_3",
-    "speaker": [ "mon_feral_cop", "mon_mi_go", "mon_mi_go_slaver" ],
+    "id": "speech_mon_mi_go_279",
+    "speaker": [ "mon_mi_go", "mon_mi_go_slaver" ],
     "sound": "\"HANDS WHERE I CAN SEE THEM!!\"",
     "volume": 25
   },
   {
     "type": "speech",
-    "id": "speech_mon_feral_cop_4",
-    "speaker": [ "mon_feral_cop", "mon_mi_go", "mon_mi_go_slaver" ],
+    "id": "speech_mon_mi_go_280",
+    "speaker": [ "mon_mi_go", "mon_mi_go_slaver" ],
     "sound": "\"STOP IN THE NAME OF THE LAW!!!\"",
     "volume": 25
   },
   {
     "type": "speech",
-    "id": "speech_mon_feral_cop_5",
-    "speaker": [ "mon_feral_cop", "mon_mi_go", "mon_mi_go_slaver" ],
+    "id": "speech_mon_mi_go_281",
+    "speaker": [ "mon_mi_go", "mon_mi_go_slaver" ],
     "sound": "\"YOU ARE UNDER ARREST!\"",
-    "volume": 25
-  },
-  {
-    "type": "speech",
-    "id": "speech_mon_feral_cop_6",
-    "//": "This appears twice intentionally, to give it more frequency.",
-    "speaker": [ "mon_feral_cop" ],
-    "sound": "\"STOP RESISTING!!!\"",
     "volume": 25
   },
   {

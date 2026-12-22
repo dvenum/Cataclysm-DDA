@@ -1410,7 +1410,18 @@ bool monster::has_flag( const mon_flag_id &f ) const
 
 bool monster::has_flag( const flag_id &f ) const
 {
-    mon_flag_str_id checked( f.c_str() );
+    // Interning the name into the mon flag registry on every call dominates
+    // this hot query. The translation never changes once monsters exist, so
+    // memoize it per json flag.
+    static std::unordered_map<flag_id, mon_flag_str_id> checked_cache;
+    const auto cached = checked_cache.find( f );
+    mon_flag_str_id checked;
+    if( cached == checked_cache.end() ) {
+        checked = mon_flag_str_id( f.c_str() );
+        checked_cache.emplace( f, checked );
+    } else {
+        checked = cached->second;
+    }
     add_msg_debug( debugmode::DF_MONSTER,
                    "Monster %s checked for flag %s", name(),
                    f.c_str() );

@@ -395,19 +395,40 @@ bool monster::can_move_to( const tripoint_bub_ms &p ) const
 // True when the target is beyond every range at which sees() could succeed,
 // so callers can skip the full visibility trace. Flags/effects that make
 // sees() ignore the watcher's sight range bypass the check, mirroring sees().
-static bool beyond_sight_range( const monster &watcher, const Creature &target, int dist )
+// The watcher part only depends on the watcher, so plan() computes it once
+// into a sight_range_bound and reuses it for every candidate; the
+// per-target ALWAYS_VISIBLE flag is still checked per candidate.
+static monster::sight_range_bound compute_sight_bound( const monster &watcher )
 {
-    if( watcher.has_flag( mon_flag_ALWAYS_SEES_YOU ) || watcher.has_flag( mon_flag_MIND_SEEING ) ||
-        watcher.has_effect( effect_monster_locked_on ) ||
-        target.has_flag( mon_flag_ALWAYS_VISIBLE ) ) {
-        return false;
+    monster::sight_range_bound result;
+    result.computed = true;
+    result.bypass = watcher.has_flag( mon_flag_ALWAYS_SEES_YOU ) ||
+                    watcher.has_flag( mon_flag_MIND_SEEING ) ||
+                    watcher.has_effect( effect_monster_locked_on );
+    if( !result.bypass ) {
+        result.bound = std::max( watcher.sight_range( 0 ),
+                                 watcher.sight_range( default_daylight_level() ) );
     }
-    const int bound = std::max( watcher.sight_range( 0 ),
-                                watcher.sight_range( default_daylight_level() ) );
-    return dist > bound;
+    return result;
 }
 
-float monster::rate_target( Creature &c, float best, bool smart ) const
+static bool beyond_sight_range( const monster::sight_range_bound &bound,
+                                const Creature &target, int dist )
+{
+    return !bound.bypass && !target.has_flag( mon_flag_ALWAYS_VISIBLE ) && dist > bound.bound;
+}
+
+static const monster::sight_range_bound &ensure_sight_bound( monster::sight_range_bound &bound,
+        const monster &watcher )
+{
+    if( !bound.computed ) {
+        bound = compute_sight_bound( watcher );
+    }
+    return bound;
+}
+
+float monster::rate_target( Creature &c, float best, bool smart,
+                            sight_range_bound *bound_cache ) const
 {
     const map &here = get_map();
 
@@ -422,7 +443,10 @@ float monster::rate_target( Creature &c, float best, bool smart ) const
         return FLT_MAX;
     }
 
-    if( beyond_sight_range( *this, c, static_cast<int>( d ) ) ) {
+    sight_range_bound local_bound;
+    sight_range_bound &bound_slot = bound_cache != nullptr ? *bound_cache : local_bound;
+    if( beyond_sight_range( ensure_sight_bound( bound_slot, *this ), c,
+                            static_cast<int>( d ) ) ) {
         return FLT_MAX;
     }
 
@@ -650,6 +674,9 @@ void monster::plan( bool check_moving_vehicles )
         return;
     }
     monster_plan mon_plan( *this );
+    // Lazily filled on the first rate_target() below and reused for every
+    // candidate of this plan pass; reset after EOC-driven condition triggers.
+    sight_range_bound bound_cache;
 
     map &here = get_map();
     std::bitset<OVERMAP_LAYERS> seen_levels =
@@ -664,11 +691,11 @@ void monster::plan( bool check_moving_vehicles )
     // If we can see the player, move toward them or flee.
     if( friendly == 0 &&
         seen_levels.test( player_character.posz() + OVERMAP_DEPTH ) &&
-        !beyond_sight_range( *this, player_character,
+        !beyond_sight_range( ensure_sight_bound( bound_cache, *this ), player_character,
                              rl_dist( pos_abs(), player_character.pos_abs() ) ) &&
         sees( here, player_character ) ) {
         mon_plan.dist =
-            rate_target( player_character, mon_plan.dist, mon_plan.smart_planning );
+            rate_target( player_character, mon_plan.dist, mon_plan.smart_planning, &bound_cache );
         mon_plan.fleeing = mon_plan.fleeing || is_fleeing( player_character );
         mon_plan.target = &player_character;
         if( !mon_plan.fleeing && anger <= mon_plan.hostile_seen_cap ) {
@@ -705,7 +732,8 @@ void monster::plan( bool check_moving_vehicles )
             }
             if( tmp.friendly == 0 && tmp.attitude_to( *this ) == Attitude::HOSTILE &&
                 seen_levels.test( tmp.posz() + OVERMAP_DEPTH ) ) {
-                float rating = rate_target( tmp, mon_plan.dist, mon_plan.smart_planning );
+                float rating = rate_target( tmp, mon_plan.dist, mon_plan.smart_planning,
+                                            &bound_cache );
                 if( rating < mon_plan.dist ) {
                     mon_plan.target = &tmp;
                     mon_plan.dist = rating;
@@ -741,7 +769,7 @@ void monster::plan( bool check_moving_vehicles )
         // only if it is seen and we aren't ignoring it.
         const bool hated = faction_att == MFA_HATE;
         float rating = rate_target( who, hated ? mon_plan.dist * 2 : mon_plan.dist,
-                                    mon_plan.smart_planning );
+                                    mon_plan.smart_planning, &bound_cache );
         const monster_attitude att_to_who = attitude( &who );
         const bool prefer_hated = hated && rating < FLT_MAX && rating * 0.5f < mon_plan.dist &&
                                   att_to_who != MATT_FPASSIVE && att_to_who != MATT_IGNORE &&
@@ -795,6 +823,9 @@ void monster::plan( bool check_moving_vehicles )
 
     // MONAI-J08: the CONDITION triggers, about the target chosen so far
     process_condition_triggers( mon_plan.target );
+    // Condition-trigger EOCs may have changed this watcher's own sight
+    // state; recompute the bound for the remaining candidate scans.
+    bound_cache = sight_range_bound{};
 
     mon_plan.fleeing = mon_plan.fleeing || ( mood == MATT_FLEE );
     // Throttle monster thinking, if there are no apparent threats, stop paying
@@ -815,7 +846,7 @@ void monster::plan( bool check_moving_vehicles )
             const mf_attitude faction_att = faction->attitude( other );
             return !( faction_att == MFA_NEUTRAL || faction_att == MFA_FRIENDLY );
         },
-        [this, &seen_levels, &mon_plan, &valid_targets]( Creature * other ) {
+        [this, &seen_levels, &mon_plan, &valid_targets, &bound_cache]( Creature * other ) {
             if( !seen_levels.test( other->posz() + OVERMAP_DEPTH ) ) {
                 return;
             }
@@ -825,7 +856,7 @@ void monster::plan( bool check_moving_vehicles )
             }
             monster &mon = *mon_ptr;
             float rating =
-                rate_target( mon, mon_plan.dist, mon_plan.smart_planning );
+                rate_target( mon, mon_plan.dist, mon_plan.smart_planning, &bound_cache );
             if( rating == mon_plan.dist ) {
                 ++valid_targets;
                 if( one_in( valid_targets ) ) {
@@ -866,7 +897,7 @@ void monster::plan( bool check_moving_vehicles )
             if( driver ) {
                 mon_plan.target = driver;
                 mon_plan.dist =
-                    rate_target( *driver, mon_plan.dist, mon_plan.smart_planning );
+                    rate_target( *driver, mon_plan.dist, mon_plan.smart_planning, &bound_cache );
             }
         }
     }
@@ -892,7 +923,7 @@ void monster::plan( bool check_moving_vehicles )
         [actual_faction]( const mfaction_id & other ) {
             return actual_faction == other;
         },
-        [this, &seen_levels, &mon_plan]( Creature * other ) {
+        [this, &seen_levels, &mon_plan, &bound_cache]( Creature * other ) {
             if( !seen_levels.test( other->posz() + OVERMAP_DEPTH ) ) {
                 return;
             }
@@ -902,7 +933,7 @@ void monster::plan( bool check_moving_vehicles )
             }
             monster &mon = *mon_ptr;
             float rating =
-                rate_target( mon, mon_plan.dist, mon_plan.smart_planning );
+                rate_target( mon, mon_plan.dist, mon_plan.smart_planning, &bound_cache );
             if( mon_plan.group_morale && rating <= 10 ) {
                 morale += 10 - rating;
             }

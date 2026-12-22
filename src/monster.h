@@ -292,8 +292,19 @@ class monster : public Creature
         // The forced target, if it is still there.
         Creature *get_forced_target() const;
 
-        // How good of a target is given creature (checks for visibility)
-        float rate_target( Creature &c, float best, bool smart = false ) const;
+        // Cached result of the beyond-sight-range prefilter for one plan()
+        // pass: whether this watcher sees at any range, and its maximum
+        // sight range otherwise. Computed lazily on first use.
+        struct sight_range_bound {
+            bool computed = false;
+            bool bypass = false;
+            int bound = 0;
+        };
+        // How good of a target is given creature (checks for visibility).
+        // bound_cache, when given, is filled on first use and reused for the
+        // remaining candidates of the same plan() pass.
+        float rate_target( Creature &c, float best, bool smart = false,
+                           sight_range_bound *bound_cache = nullptr ) const;
         // is it mating season?
         bool mating_angry() const;
         void plan( bool check_moving_vehicles = true );

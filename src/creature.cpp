@@ -611,6 +611,9 @@ static bool majority_rule( const bool a_vote, const bool b_vote, const bool c_vo
     return ( a_vote + b_vote + c_vote ) > 1;
 }
 
+static bool sees_point_checked( const Creature &who, const map &here, const tripoint_bub_ms &t,
+                                bool is_avatar, int range_mod );
+
 bool Creature::sees( const map &here, const Creature &critter ) const
 {
     const Character *ch = critter.as_character();
@@ -710,8 +713,19 @@ bool Creature::sees( const map &here, const Creature &critter ) const
     }
 
     // This check is ridiculously expensive so defer it to after everything else.
-    auto visible = [sees_through_hiding]( const Character * ch ) {
-        return sees_through_hiding || ch == nullptr || !ch->is_invisible();
+    // is_invisible() runs the full Character flag scan; cache it for this call.
+    bool critter_invisible_known = false;
+    bool critter_invisible = false;
+    auto visible = [sees_through_hiding, &critter_invisible_known,
+                    &critter_invisible]( const Character * ch ) {
+        if( sees_through_hiding || ch == nullptr ) {
+            return true;
+        }
+        if( !critter_invisible_known ) {
+            critter_invisible = ch->is_invisible();
+            critter_invisible_known = true;
+        }
+        return !critter_invisible;
     };
 
     // Creatures underwater beneath a solid surface (walkway, ice) are hidden
@@ -730,9 +744,21 @@ bool Creature::sees( const map &here, const Creature &critter ) const
 
     // If we cannot see without any of the penalties below, bail now. An invisible avatar has no
     // visibility of their own to scale the range by, so true sight traces the line instead.
-    const bool symmetric_with_avatar = critter.is_avatar() &&
-                                       !( sees_through_hiding && ch != nullptr && ch->is_invisible() );
-    if( !sees( here, critter_pos, symmetric_with_avatar ) ) {
+    bool critter_char_invisible = false;
+    if( sees_through_hiding && ch != nullptr ) {
+        critter_char_invisible = ch->is_invisible();
+        critter_invisible = critter_char_invisible;
+        critter_invisible_known = true;
+    }
+    const bool symmetric_with_avatar = critter.is_avatar() && !critter_char_invisible;
+    // Consciousness was already checked above; skip the repeat in sees(point).
+    // Character observers must go through their virtual sees(point) (player
+    // pl_sees, clairvoyance), so the shortcut is only for other creatures.
+    const bool point_visible = as_character() != nullptr
+                               ? sees( here, critter_pos, symmetric_with_avatar )
+                               : sees_point_checked( *this, here, critter_pos,
+                                                     symmetric_with_avatar, 0 );
+    if( !point_visible ) {
         return false;
     }
 
@@ -829,22 +855,22 @@ int partial_cover_sight_range( const int coverage, const creature_size size, con
                      1 );
 }
 
-bool Creature::sees( const map &here, const tripoint_bub_ms &t, bool is_avatar,
-                     int range_mod ) const
+// Body of sees(point) for callers that have already checked the observer is
+// conscious; sight_range at the endpoints is reused instead of recomputed.
+static bool sees_point_checked( const Creature &who, const map &here, const tripoint_bub_ms &t,
+                                bool is_avatar, int range_mod )
 {
-    if( incapacitation::unconscious( *this ) ||
-        ( !this->is_avatar() && execution_fatal::pending( *this ) ) ) {
-        return false;
-    }
-    if( std::abs( posz() - t.z() ) > fov_3d_z_range ) {
+    if( std::abs( who.posz() - t.z() ) > fov_3d_z_range ) {
         return false;
     }
 
-    const tripoint_bub_ms pos = pos_bub( here );
+    const tripoint_bub_ms pos = who.pos_bub( here );
     const float ambient = here.ambient_light_at( t );
-    const int range_cur = sight_range( ambient );
-    const int range_day = sight_range( default_daylight_level() );
-    const int range_night = sight_range( 0 );
+    const float daylight = default_daylight_level();
+    const int range_day = who.sight_range( daylight );
+    const int range_night = who.sight_range( 0 );
+    const int range_cur = ambient == 0 ? range_night :
+                          ambient == daylight ? range_day : who.sight_range( ambient );
     const int range_max = std::max( range_day, range_night );
     const int range_min = std::min( range_cur, range_max );
     const int wanted_range = rl_dist( pos, t );
@@ -858,7 +884,7 @@ bool Creature::sees( const map &here, const tripoint_bub_ms &t, bool is_avatar,
         } else {
             range = range_min;
         }
-        if( has_effect( effect_no_sight ) ) {
+        if( who.has_effect( effect_no_sight ) ) {
             range = 1;
         }
         if( range_mod > 0 ) {
@@ -869,13 +895,23 @@ bool Creature::sees( const map &here, const tripoint_bub_ms &t, bool is_avatar,
             const float player_visibility_factor = get_player_character().visibility() / 100.0f;
             int adj_range = std::floor( range * player_visibility_factor );
             return adj_range >= wanted_range &&
-                   here.get_cache_ref( posz() ).seen_cache[pos.x()][pos.y()] > LIGHT_TRANSPARENCY_SOLID;
+                   here.get_cache_ref( who.posz() ).seen_cache[pos.x()][pos.y()] > LIGHT_TRANSPARENCY_SOLID;
         } else {
             return here.sees( pos, t, range );
         }
     } else {
         return false;
     }
+}
+
+bool Creature::sees( const map &here, const tripoint_bub_ms &t, bool is_avatar,
+                     int range_mod ) const
+{
+    if( incapacitation::unconscious( *this ) ||
+        ( !this->is_avatar() && execution_fatal::pending( *this ) ) ) {
+        return false;
+    }
+    return sees_point_checked( *this, here, t, is_avatar, range_mod );
 }
 
 // Helper function to check if potential area of effect of a weapon overlaps vehicle

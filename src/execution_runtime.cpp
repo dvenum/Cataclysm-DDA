@@ -336,6 +336,9 @@ struct execution_manager::impl {
     std::map<int64_t, execution_instance> instances;
     int64_t next_id = 1;
     size_t fatal_count = 0;
+    // Points at execution_manager::fatal_any_ so impl-side settle() can keep
+    // the header-visible mirror in sync without a back-pointer to the manager.
+    bool *fatal_any_flag = nullptr;
     bool processing = false;
     bool stopping = false;
     bool restoring = false;
@@ -498,6 +501,9 @@ struct execution_manager::impl {
         // Detach ownership before native death/prevention and its reentrant callbacks.
         scene.fatal_reserved = false;
         --fatal_count;
+        if( fatal_any_flag != nullptr ) {
+            *fatal_any_flag = fatal_count > 0;
+        }
         auto target = scene.fatal_target;
         if( !target ) {
             if( Creature *who = scene.target.resolve_loaded() ) {
@@ -1105,6 +1111,7 @@ struct execution_manager::impl {
 
 execution_manager::execution_manager() : data( std::make_unique<impl>() )
 {
+    data->fatal_any_flag = &fatal_any_;
 }
 
 execution_manager::~execution_manager() = default;
@@ -1477,6 +1484,7 @@ execution_start_result execution_manager::start_impl( const execution_id &defini
     data->instances.emplace( id, std::move( scene ) );
     if( fatal ) {
         ++data->fatal_count;
+        fatal_any_ = true;
         if( Character *person = data->instances.at( id ).fatal_target->as_character() ) {
             person->recalc_sight_limits();
             person->set_dodges_left( 0 );
@@ -1544,6 +1552,7 @@ void execution_manager::clear()
     }
     data->instances.clear();
     data->fatal_count = 0;
+    fatal_any_ = false;
     data->restoring = false;
     data->triggers.clear();
 }
@@ -1560,6 +1569,7 @@ void execution_manager::reset_for_load()
     }
     data->instances.clear();
     data->fatal_count = 0;
+    fatal_any_ = false;
     data->triggers.clear();
     data->restoring = true;
 }
@@ -2059,6 +2069,7 @@ void execution_manager::deserialize( const JsonObject &jo )
     // the just-restored avatar activity while reading its matching runtime record.
     data->instances.clear();
     data->fatal_count = 0;
+    fatal_any_ = false;
     data->triggers.clear();
     jo.read( "triggers", data->triggers );
     int64_t saved_next = 1;
@@ -2186,6 +2197,7 @@ void execution_manager::deserialize( const JsonObject &jo )
         const int64_t id = scene.view.id;
         data->instances.emplace( id, std::move( scene ) );
         data->fatal_count += data->instances.at( id ).fatal_reserved;
+        fatal_any_ = data->fatal_count > 0;
     }
     // Actor/activity validation happens at the first safe pump, after all save records load.
 }

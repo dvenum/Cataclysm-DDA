@@ -109,6 +109,17 @@ bool Creature::add_effect_grant( int64_t token, const effect_source &source,
     return present();
 }
 
+void Creature::append_owned_effect_tokens( std::vector<int64_t> &out ) const
+{
+    for( const auto &entry : *effects ) {
+        for( const auto &part : entry.second ) {
+            if( part.second.has_owned() ) {
+                part.second.append_owned_tokens( out );
+            }
+        }
+    }
+}
+
 void Creature::remove_effect_grant( int64_t token )
 {
     std::vector<std::pair<efftype_id, bodypart_id>> cells;

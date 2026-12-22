@@ -18,7 +18,11 @@ thread_local std::set<const Creature *> finalizing;
 
 bool execution_fatal::pending( const Creature &who )
 {
-    return g && g->executions().death_pending( who );
+    if( !g ) {
+        return false;
+    }
+    execution_manager &exec = g->executions();
+    return exec.has_fatal_pending() && exec.death_pending( who );
 }
 
 bool execution_fatal::finalized( const Creature &who )

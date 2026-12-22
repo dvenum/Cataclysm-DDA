@@ -114,6 +114,12 @@ class execution_manager
         int64_t on_fatal_hit( const execution_combat::attack_snapshot &snapshot );
         void release_fatal_attack( int64_t id, bool successful );
         bool death_pending( const Creature &who ) const;
+        // Cheap mirror of "any fatal injury is reserved"; kept in sync with
+        // impl::fatal_count so hot checks (creature-range iteration) can
+        // skip the pending scan when no fatal scene exists at all.
+        bool has_fatal_pending() const {
+            return fatal_any_;
+        }
         bool owns_fatal_motion( const Creature &who ) const;
         bool owns_fatal_gravity( const Creature &who ) const;
         bool settle_fatal( const Creature &who, const std::string &reason );
@@ -154,6 +160,7 @@ class execution_manager
         struct impl;
 
         std::unique_ptr<impl> data;
+        bool fatal_any_ = false;
 };
 
 #endif // CATA_SRC_EXECUTION_RUNTIME_H

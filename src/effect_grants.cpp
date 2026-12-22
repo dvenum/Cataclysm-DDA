@@ -92,14 +92,19 @@ bool effect::has_owned() const
     return owned && !owned->sources.empty();
 }
 
+void effect::append_owned_tokens( std::vector<int64_t> &out ) const
+{
+    if( owned ) {
+        for( const auto &entry : owned->sources ) {
+            out.push_back( entry.first );
+        }
+    }
+}
+
 std::vector<int64_t> effect::owned_tokens() const
 {
     std::vector<int64_t> result;
-    if( owned ) {
-        for( const auto &entry : owned->sources ) {
-            result.push_back( entry.first );
-        }
-    }
+    append_owned_tokens( result );
     return result;
 }
 

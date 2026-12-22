@@ -76,6 +76,11 @@ struct power_grant_manager::impl {
     std::map<int64_t, grant_record> records;
     bool busy = false;
     int item_dispatch = 0;
+    // process() is pumped on every creature step via drain_starts(); all of
+    // its work (record upkeep is already turn-guarded, orphan reconcile is a
+    // load/unload cleanup) is only meaningful once per turn. A new record or
+    // a restored session re-arms it for the current turn.
+    time_point last_processed = calendar::before_time_starts;
 
     bool live( const grant_record &record ) const {
         return record.view.state == "active" &&
@@ -317,6 +322,7 @@ std::string power_grant_manager::start( const power_application_view &applicatio
     record.view.form = def.form;
     record.position = target->pos_abs();
     record.updated = calendar::turn;
+    data->last_processed = calendar::before_time_starts;
     auto inserted = data->records.emplace( application.id, std::move( record ) );
     if( !inserted.second || data->busy ) {
         return "grant_reentrancy";
@@ -378,6 +384,9 @@ void power_grant_manager::release( int64_t application, const std::string &reaso
     }
     found->second.view.state = "cleanup";
     found->second.view.reason = reason;
+    // A record awaiting cleanup must get a process() pass even if this turn
+    // already had one (e.g. retry after a throwing restoration callback).
+    data->last_processed = calendar::before_time_starts;
     if( processing() ) {
         return;
     }
@@ -423,7 +432,7 @@ void power_grant_manager::retire_actor( const Creature &actor )
 
 void power_grant_manager::process()
 {
-    if( processing() ) {
+    if( processing() || data->last_processed == calendar::turn ) {
         return;
     }
     data->busy = true;
@@ -476,14 +485,14 @@ void power_grant_manager::process()
         }
     }
     // Reconcile native layers after load/unload, including orphaned older saves.
+    // Runs at most once per turn (see last_processed); creatures without owned
+    // layers append no tokens and allocate nothing.
     std::vector<std::pair<creature_ref, int64_t>> orphans;
     for( const Creature &who : g->all_creatures() ) {
-        std::set<int64_t> tokens;
-        for( const effect &value : who.get_effects() ) {
-            for( int64_t token : value.owned_tokens() ) {
-                tokens.insert( token );
-            }
-        }
+        std::vector<int64_t> tokens;
+        who.append_owned_effect_tokens( tokens );
+        std::sort( tokens.begin(), tokens.end() );
+        tokens.erase( std::unique( tokens.begin(), tokens.end() ), tokens.end() );
         for( int64_t token : tokens ) {
             const auto found = data->records.find( token );
             if( found == data->records.end() || !data->live( found->second ) ||
@@ -500,6 +509,9 @@ void power_grant_manager::process()
         }
     }
     data->trim();
+    // Only a completed pass throttles the rest of this turn; a pass aborted
+    // by a throwing callback must stay retryable on the same turn.
+    data->last_processed = calendar::turn;
 }
 
 void power_grant_manager::clear()
@@ -508,6 +520,7 @@ void power_grant_manager::clear()
         throw JsonError( "Cannot replace grants inside native callbacks" );
     }
     data->records.clear();
+    data->last_processed = calendar::before_time_starts;
 }
 
 bool power_grant_manager::processing() const
@@ -634,6 +647,7 @@ void power_grant_manager::deserialize( const JsonObject &jo )
         }
     }
     data->records = std::move( records );
+    data->last_processed = calendar::before_time_starts;
 }
 
 power_grant_manager &get_power_grants()

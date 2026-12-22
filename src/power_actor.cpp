@@ -141,8 +141,14 @@ struct power_actor_manager::impl {
     bool busy = false;
 
     const bond *find( const Creature &who ) const {
+        if( bonds.empty() ) {
+            return nullptr;
+        }
+        // Compare bound refs directly; resolve_loaded() would do a tracker
+        // lookup by uid for every bond on every attitude/plan query.
+        const creature_ref ref = creature_ref::bind( who );
         for( const auto &entry : bonds ) {
-            if( entry.second.view.state != "ended" && entry.second.view.summon.resolve_loaded() == &who ) {
+            if( entry.second.view.state != "ended" && entry.second.view.summon == ref ) {
                 return &entry.second;
             }
         }

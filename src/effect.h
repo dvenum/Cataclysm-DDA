@@ -342,6 +342,7 @@ class effect
         void add_owned( int64_t token, int value, const effect_source &owner, bool keep_native );
         bool remove_owned( int64_t token );
         std::vector<int64_t> owned_tokens() const;
+        void append_owned_tokens( std::vector<int64_t> &out ) const;
         bool has_owned() const;
         void merge_native( const effect_source &owner, const time_duration &dur,
                            bool perm, int value, bool alert );

@@ -1547,3 +1547,25 @@ TEST_CASE( "stagger_adjustment_does_not_discount_terrain_penalties", "[speed][mo
         check_mixed_terrain_enter_and_exit( false );
     }
 }
+
+TEST_CASE( "monster-attitude-cache-sees-mid-turn-anger-changes", "[monster][attitude]" )
+{
+    clear_map( -2, 1 );
+    monster &zombie = spawn_test_monster( "mon_zombie", tripoint_bub_ms( 5, 5, 0 ) );
+    zombie.set_hp( zombie.get_hp_max() );
+    zombie.aggro_character = true;
+
+    zombie.anger = 100;
+    zombie.morale = 100;
+    CHECK( zombie.attitude( &get_avatar() ) == MATT_ATTACK );
+    CHECK( zombie.attitude() == MATT_ATTACK );
+
+    // Same turn: the cached entries must not survive an anger change.
+    zombie.anger = 0;
+    CHECK( zombie.attitude( &get_avatar() ) == MATT_IGNORE );
+    CHECK( zombie.attitude() == MATT_IGNORE );
+
+    zombie.anger = 100;
+    CHECK( zombie.attitude( &get_avatar() ) == MATT_ATTACK );
+    CHECK( zombie.attitude() == MATT_ATTACK );
+}

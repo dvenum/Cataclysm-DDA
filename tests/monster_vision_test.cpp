@@ -1,5 +1,6 @@
 #include <string>
 
+#include "avatar.h"
 #include "calendar.h"
 #include "cata_catch.h"
 #include "coordinates.h"
@@ -74,4 +75,27 @@ TEST_CASE( "monsters_should_not_see_through_floors", "[vision]" )
     // One intervening vertical tile and two intervening horizontal tiles.
     CHECK( sky.sees( here, distant ) );
     CHECK( distant.sees( here, sky ) );
+}
+
+TEST_CASE( "monster-plan-acquires-the-player-only-within-sight-range", "[monster][vision]" )
+{
+    calendar::turn = midday;
+    clear_map( -2, 1 );
+    monster &zombie = spawn_and_clear( { 5, 5, 0 }, true );
+    zombie.unset_dest();
+    avatar &player = get_avatar();
+
+    // Far beyond a zombie's sight range (vision_day is 30): planning must
+    // not lock onto the player.
+    get_map().set( tripoint_bub_ms( 5, 50, 0 ), ter_t_floor, furn_str_id::NULL_ID() );
+    player.setpos( get_map(), tripoint_bub_ms( 5, 50, 0 ), false );
+    zombie.plan( false );
+    CHECK( zombie.get_dest() != player.pos_abs() );
+
+    // In plain sight: planning targets the player.
+    get_map().set( tripoint_bub_ms( 5, 8, 0 ), ter_t_floor, furn_str_id::NULL_ID() );
+    player.setpos( get_map(), tripoint_bub_ms( 5, 8, 0 ), false );
+    zombie.unset_dest();
+    zombie.plan( false );
+    CHECK( zombie.get_dest() == player.pos_abs() );
 }

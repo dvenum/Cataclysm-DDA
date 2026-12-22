@@ -40,6 +40,10 @@
 /config/
 /data/*.template
 /data/cache/
+/data/credits/*
+!/data/credits/en.credits
+/data/motd/*
+!/data/motd/en.motd
 /data/mods/user-default-mods.json
 /data/shaders/*.spv
 /data/shaders/*.dxil

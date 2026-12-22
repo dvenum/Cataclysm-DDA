@@ -1578,6 +1578,7 @@ clean-tests:
 
 clean-lang:
 	$(MAKE) -C lang clean
+	rm -f lang/mo_built.stamp
 
 .PHONY: tests check ctags etags clean-tests clean-lang install lint
 

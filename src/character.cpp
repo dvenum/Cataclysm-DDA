@@ -6942,10 +6942,42 @@ std::vector<Creature *> Character::get_visible_creatures( const int range ) cons
 {
     const map &here = get_map();
 
-    return g->get_creatures_if( [this, range, &here]( const Creature & critter ) -> bool {
-        return this != &critter && pos_abs() != critter.pos_abs() &&
-        rl_dist( pos_abs(), critter.pos_abs() ) <= range && sees( here, critter );
-    } );
+    // Direct tracker iteration instead of a get_creatures_if snapshot copy
+    // plus std::function. Same creatures, filtering and order (monsters,
+    // NPCs, avatar last) as before; sees() only reads, so no snapshot is
+    // needed to make the iteration safe.
+    std::vector<Creature *> result;
+    const tripoint_abs_ms my_pos = pos_abs();
+    const auto consider = [this, range, &here, &my_pos, &result]( Creature & critter ) {
+        if( this == &critter || execution_fatal::pending( critter ) ) {
+            return;
+        }
+        const tripoint_abs_ms cpos = critter.pos_abs();
+        if( cpos == my_pos ||
+            // Beyond the range on any axis, rl_dist exceeds it too, in both
+            // distance modes, so the full check below can be skipped.
+            std::abs( cpos.x() - my_pos.x() ) > range || std::abs( cpos.y() - my_pos.y() ) > range ||
+            rl_dist( my_pos, cpos ) > range ) {
+            return;
+        }
+        if( sees( here, critter ) ) {
+            result.push_back( &critter );
+        }
+    };
+    // Same filtering as game::get_creatures_if, in the same order.
+    creature_tracker &tracker = get_creature_tracker();
+    for( const auto &ptr : tracker.get_monsters_list() ) {
+        if( ptr && !ptr->is_dead() ) {
+            consider( *ptr );
+        }
+    }
+    for( const auto &ptr : tracker.get_npcs_list() ) {
+        if( ptr && !ptr->is_dead() ) {
+            consider( *ptr );
+        }
+    }
+    consider( get_avatar() );
+    return result;
 }
 
 std::vector<vehicle *> Character::get_visible_vehicles( const int range ) const

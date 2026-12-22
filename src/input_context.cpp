@@ -469,6 +469,29 @@ std::string input_context::describe_key_and_name( const std::string &action_desc
     return get_desc( action_descriptor, get_action_name( action_descriptor ), evt_filter );
 }
 
+static bool is_window_delete_key( const input_event &evt )
+{
+    if( !evt.modifiers.empty() || evt.sequence.size() != 1 ) {
+        return false;
+    }
+    switch( evt.type ) {
+        case input_event_t::keyboard_char:
+            return evt.sequence.front() == KEY_DC;
+        case input_event_t::keyboard_code:
+            return evt.sequence.front() == keycode::delete_;
+        default:
+            return false;
+    }
+}
+
+static input_event make_escape_event( const input_event_t type )
+{
+    if( type == input_event_t::keyboard_code ) {
+        return input_event( keycode::escape, input_event_t::keyboard_code );
+    }
+    return input_event( KEY_ESCAPE, input_event_t::keyboard_char );
+}
+
 const std::string &input_context::handle_input()
 {
     return handle_input( timeout );
@@ -491,17 +514,25 @@ const std::string &input_context::handle_input( const int timeout )
             break;
         }
 
-        const std::string &action = input_to_action( next_action );
+        const std::string *action = &input_to_action( next_action );
+        // Delete acts as Escape in windows where it is not bound to anything.
+        // Keep gameplay, the keybindings editor and active text input unaffected.
+        if( *action == CATA_ERROR && is_window_delete_key( next_action )
+            && category != "DEFAULTMODE" && category != "HELP_KEYBINDINGS"
+            && !allow_text_entry && !cataimgui::client::want_text_input() ) {
+            next_action = make_escape_event( next_action.type );
+            action = &input_to_action( next_action );
+        }
 
         //Special global key to toggle language to english and back
-        if( action == "toggle_language_to_en" ) {
+        if( *action == "toggle_language_to_en" ) {
             g->toggle_language_to_en();
             ui_manager::invalidate_all_ui_adaptors();
             ui_manager::redraw_invalidated();
         }
 
         // Special help action
-        if( action == "HELP_KEYBINDINGS" ) {
+        if( *action == "HELP_KEYBINDINGS" ) {
             inp_mngr.reset_timeout();
             display_menu();
             inp_mngr.set_timeout( timeout );
@@ -510,14 +541,14 @@ const std::string &input_context::handle_input( const int timeout )
         }
 
         if( next_action.type == input_event_t::mouse
-            && !handling_coordinate_input && action == CATA_ERROR ) {
+            && !handling_coordinate_input && *action == CATA_ERROR ) {
             continue; // Ignore mouse movement.
         }
         coordinate_input_received = true;
         coordinate = next_action.mouse_pos;
 
-        if( action != CATA_ERROR ) {
-            result = &action;
+        if( *action != CATA_ERROR ) {
+            result = action;
             break;
         }
 

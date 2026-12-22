@@ -565,6 +565,7 @@ void input_manager::init_keycode_mapping()
         { keycode::return_,   translate_marker_context( "key name", "RETURN" ) },
         { keycode::escape,    translate_marker_context( "key name", "ESC" ) },
         { keycode::space,     translate_marker_context( "key name", "SPACE" ) },
+        { keycode::delete_,   translate_marker_context( "key name", "DELETE" ) },
         { keycode::f1,        translate_marker_context( "key name", "F1" ) },
         { keycode::f2,        translate_marker_context( "key name", "F2" ) },
         { keycode::f3,        translate_marker_context( "key name", "F3" ) },

@@ -79,6 +79,7 @@ enum : int {
     return_   = 0x0D,
     escape    = 0x1B,
     space     = 0x20,
+    delete_   = 0x7F,
     f1        = 0x4000003A,
     f2        = 0x4000003B,
     f3        = 0x4000003C,

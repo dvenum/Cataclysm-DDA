@@ -746,6 +746,9 @@ static ImGuiKey cata_key_to_imgui( int cata_key )
             return ImGuiKey_Enter;
         case KEY_ESCAPE:
             return ImGuiKey_Escape;
+        case KEY_DC:
+        case keycode::delete_:
+            return ImGuiKey_Delete;
         default:
             if( cata_key >= 'a' && cata_key <= 'z' ) {
                 return static_cast<ImGuiKey>( ImGuiKey_A + ( cata_key - 'a' ) );
